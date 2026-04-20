@@ -1,0 +1,27 @@
+# editor/os noise
+.DS_Store
+*.swp
+*.swo
+*.tmp
+
+# logs
+*.log
+
+# secrets (explicit patterns only)
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*secret*
+**/*token*
+**/*credentials*
+
+# local-only overrides (name them explicitly)
+**/*.cache
+**/*-local.*
+**/*.local.*
+**/90-local.conf
+
+# never commit vscode profiles (if they ever get copied in)
+.vscode/
+.vscode-oss/

@@ -1,0 +1,27 @@
+# general
+mode=drun                  # app launcher; use "run" for shell cmds
+term=kitty                 # terminal used for terminal apps
+always_parse_args=true
+
+# layout
+width=45%
+height=40%
+location=center
+anchor=center
+
+# behavior
+allow_images=true
+image_size=28
+show=drun
+hide_scroll=true
+no_actions=true
+print_command=false
+insensitive=true           # case-insensitive search
+prompt=run:
+
+# keybinds ergonomics
+# ctrl+backspace/delete word, tab to complete
+# (built-in behavior is good; no config lines needed)
+
+# history
+# wofi tracks drun usage; you can clear with `wofi --clear-cache` if needed

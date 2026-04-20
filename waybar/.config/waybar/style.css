@@ -1,0 +1,70 @@
+* {
+  font-family: "jetbrainsmono nerd font", monospace;
+  font-size: 12pt;
+}
+
+window#waybar {
+  background: rgba(29, 32, 33, 0.78);
+  color: #ebdbb2;
+  border-bottom: 1px solid rgba(250, 189, 47, 0.28);
+}
+
+/* workspaces: slim pills */
+#workspaces {
+  padding: 0 4px;
+}
+#workspaces button {
+  padding: 0 6px;
+  margin: 0 2px;
+  color: #a89984;
+  background: transparent;
+  border-radius: 6px;
+  transition: background 120ms ease;
+}
+#workspaces button:hover {
+  background: rgba(60, 56, 54, 0.6);
+}
+#workspaces button.active {
+  color: #1d2021;
+  background: #fabd2f;
+}
+#workspaces button.urgent {
+  color: #1d2021;
+  background: #fb4934;
+}
+
+/* module capsules: tighter */
+#clock,
+#battery,
+#backlight,
+#pulseaudio,
+#network,
+#bluetooth,
+#cpu,
+#memory,
+#tray,
+#custom-swaync,
+#custom-cliphist {
+  padding: 0 16px 0px 8px;
+  margin: 0 3px;
+  background: rgba(46, 46, 46, 0.6);
+  border-radius: 8px;
+  color: #ebdbb2;
+}
+
+/* spacing around center/edges */
+.modules-left,
+.modules-right {
+  margin: 0 6px;
+}
+
+/* battery hints */
+#battery.warning { color: #fabd2f; }
+#battery.critical { color: #fb4934; }
+
+/* optional: hide hyprland/window when empty (if rewrite fails) */
+#window.empty {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}

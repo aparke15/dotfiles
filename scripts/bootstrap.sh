@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sudo pacman -Syu --noconfirm
+
+pkgs=(
+  # hypr stack
+  hyprland hyprpaper hyprlock hypridle waybar wofi swaync hyprshot
+  wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland
+  polkit-gnome pipewire wireplumber pavucontrol
+  networkmanager nm-connection-editor bluez blueman
+  brightnessctl playerctl kitty kanshi jq
+  xorg-xwayland
+
+  # theming/fonts
+  noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd inter-font
+  qt6ct qt5ct kvantum nwg-look ttf-fira-code
+
+  # dev ergonomics
+  zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship
+  fzf ripgrep fd bat git-delta difftastic zoxide eza
+
+  # firewall
+  ufw nftables
+
+  # misc
+  nautilus gvfs gvfs-afc gvfs-mtp file-roller
+  curl git stow
+  base-devel
+  greetd greetd-tuigreet
+)
+
+sudo pacman -S --needed "${pkgs[@]}"
+
+# enable core services
+sudo systemctl enable --now NetworkManager
+sudo systemctl enable --now bluetooth || true
+sudo systemctl enable --now nftables || true
+
+# ufw (safe defaults) - don't fail bootstrap if kernel/modules aren't ready yet
+sudo ufw --force reset || true
+sudo ufw default deny incoming || true
+sudo ufw default allow outgoing || true
+sudo ufw --force enable || true
+
+# oh-my-zsh (optional dependency for your stowed custom)
+if [ ! -d "$HOME/.oh-my-zsh" ]; then
+  RUNZSH=no KEEP_ZSHRC=yes sh -c \
+    "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+fi
+
+# install paru if missing
+if ! command -v paru >/dev/null 2>&1; then
+  tmp="$(mktemp -d)"
+  git clone https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
+  (cd "$tmp/paru-bin" && makepkg -si --noconfirm)
+  rm -rf "$tmp"
+fi
+
+if [ ! -d "$HOME/.nvm" ]; then
+  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+fi
+
+aur_pkgs=(
+  brave-bin
+  visual-studio-code-bin
+  ttf-firacode-nerd
+)
+
+paru -S --needed --noconfirm "${aur_pkgs[@]}"
+
+# stow user config
+"$(dirname "$0")/stow.sh"
+
+systemctl --user restart xdg-desktop-portal xdg-desktop-portal-hyprland || true
+
+echo "done. relog for environment.d, select hyprland session."
+echo "greetd: sudo ./scripts/stow-etc.sh && sudo systemctl enable --now greetd"

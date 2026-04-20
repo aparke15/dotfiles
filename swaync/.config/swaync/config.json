@@ -1,0 +1,22 @@
+{
+  "position": "top-right",
+  "layer": "overlay",
+  "markup": true,
+  "timeout": 5000,
+  "keyboard-shortcuts": true,
+  "dnd-indicator": true,
+  "edge-click-drag": false,
+  "max-history": 200,
+  "group-by": "app-name",
+  "dnd-persistence": true,
+  "buttons": {
+    "close-all": true,
+    "clear-history": true,
+    "do-not-disturb": true
+  },
+  "mouse": {
+    "on-click": "close",
+    "on-click-middle": "close",
+    "on-click-right": "do-not-disturb"
+  }
+}

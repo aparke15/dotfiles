@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Open in Kitty
+Exec=kitty --directory %f
+Terminal=false
+Type=Application
+NoDisplay=true

@@ -1,0 +1,7 @@
+#!/usr/bin/env zsh
+exec /usr/bin/brave \
+  --ozone-platform=wayland \
+  --enable-features=UseOzonePlatform,WaylandWindowDecorations,WebRTCPipeWireCapturer,WebUIDarkMode \
+  --gtk-version=4 \
+  --force-dark-mode \
+  "$@"

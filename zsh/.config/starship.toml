@@ -1,0 +1,54 @@
+# ~/.config/starship.toml
+
+format = "$all"
+add_newline = false
+
+palette = "gruvbox_dark"
+
+[palettes.gruvbox_dark]
+fg = "#ebdbb2"
+bg = "#1d2021"
+yellow = "#fabd2f"
+orange = "#fe8019"
+red = "#fb4934"
+blue = "#83a598"
+green = "#b8bb26"
+aqua = "#8ec07c"
+gray = "#a89984"
+
+[character]
+success_symbol = "[❯](green)"
+error_symbol = "[❯](red)"
+vicmd_symbol = "[❮](yellow)"
+
+[directory]
+style = "fg:fg"
+truncation_length = 3
+truncation_symbol = "…/"
+read_only = " "
+
+[git_branch]
+symbol = " "
+style = "fg:blue"
+
+[git_status]
+style = "fg:yellow"
+
+[cmd_duration]
+min_time = 500
+format = " [⏱ $duration]($style)"
+style = "fg:gray"
+
+[package]
+disabled = true
+
+[username]
+show_always = false
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+style = "fg:orange"
+
+[time]
+disabled = true

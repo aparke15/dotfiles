@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# usage: hypr-dim.sh dim|restore
+act="${1:-dim}"
+
+# detect ac online (1=ac, 0=battery)
+ac_path="/sys/class/power_supply/AC/online"
+if [[ ! -f "$ac_path" ]]; then
+  # fallback scan if ac is named oddly
+  for d in /sys/class/power_supply/*/online; do
+    [[ -e "$d" ]] || continue
+    base="$(basename "$(dirname "$d")")"
+    if [[ "$base" =~ ^AC|ACAD|AC0$ ]]; then
+      ac_path="$d"
+      break
+    fi
+  done
+fi
+ac_val="0"
+[[ -f "$ac_path" ]] && ac_val="$(cat "$ac_path" 2>/dev/null || echo 0)"
+
+# bail on ac for both actions (keeps behavior symmetric)
+if [[ "$ac_val" == "1" ]]; then
+  exit 0
+fi
+
+# panel backlight via sysfs; fallback name
+dev="$(ls /sys/class/backlight 2>/dev/null | head -n1 || true)"
+dev="${dev:-intel_backlight}"
+
+state="${XDG_RUNTIME_DIR:-/run/user/$UID}/.hypridle-bright"
+
+case "$act" in
+  dim)
+    cur="$(brightnessctl --device="$dev" g)"
+    printf "%s:%s\n" "$dev" "$cur" > "$state"
+    brightnessctl --device="$dev" set 20%
+    ;;
+  restore)
+    if [[ -f "$state" ]]; then
+      IFS=: read -r sdev cur < "$state"
+      brightnessctl --device="${sdev:-$dev}" set "$cur"
+      rm -f "$state"
+    else
+      brightnessctl --device="$dev" set 80%
+    fi
+    ;;
+  *)
+    echo "usage: $(basename "$0") {dim|restore}" >&2
+    exit 2
+    ;;
+esac

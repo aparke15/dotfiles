@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Brave (Wayland)
+Exec=/home/aaron/.local/bin/brave-wayland %U
+Terminal=false
+Type=Application
+Icon=brave-browser
+Categories=Network;WebBrowser;
+StartupWMClass=Brave-browser

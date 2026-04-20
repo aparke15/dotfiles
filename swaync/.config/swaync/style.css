@@ -1,0 +1,66 @@
+/* fonts */
+* {
+  font-family: "jetbrainsmono nerd font", monospace;
+  font-size: 12.5pt;
+}
+
+/* overall window */
+window, .panel {
+  background: rgba(29, 32, 33, 0.94); /* #1d2021 */
+  color: #ebdbb2;
+}
+
+/* notifications */
+#swaync-notification {
+  border: 2px solid #fabd2f;  /* yellow */
+  border-radius: 10px;
+  padding: 10px;
+  margin: 8px;
+  background: rgba(40, 40, 40, 0.85); /* #282828-ish */
+}
+
+/* urgency colors */
+.low    #swaync-notification { border-color: #8ec07c; } /* aqua */
+.normal #swaync-notification { border-color: #fabd2f; } /* yellow */
+.critical #swaync-notification { border-color: #fb4934; } /* red */
+
+/* title + body */
+#swaync-notification .summary {
+  font-weight: 700;
+  color: #ebdbb2;
+}
+#swaync-notification .body {
+  color: #d5c4a1; /* softer fg */
+}
+
+/* buttons */
+button, .action {
+  background: #282828;
+  color: #ebdbb2;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 4px 2px;
+}
+button:hover, .action:hover {
+  background: #3c3836;
+}
+
+/* header controls (dnd toggle etc.) */
+.header, .controls {
+  background: rgba(40, 40, 40, 0.6);
+  border-radius: 8px;
+  margin: 6px;
+  padding: 6px 8px;
+}
+
+/* scrollbar vibes */
+*::-webkit-scrollbar {
+  width: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #504945;
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #665c54;
+}

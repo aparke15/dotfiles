@@ -1,0 +1,9 @@
+profile undocked {
+  output eDP-1 mode 2560x1440@60 scale 1.25
+}
+
+# edit names via `hyprctl monitors`
+profile office {
+  output DP-5 mode 2560x1440@60 scale 1 position 2048,0
+  output eDP-1 mode 2560x1440@60 scale 1.25 position 0,0
+}

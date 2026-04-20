@@ -1,0 +1,18 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+
+# if wofi-client exists (newer wofi), use it to close; else pkill
+if command -v wofi-client >/dev/null 2>&1; then
+  if pgrep -x wofi >/dev/null; then
+    wofi-client --close
+    exit 0
+  fi
+else
+  if pgrep -x wofi >/dev/null; then
+    pkill -x wofi
+    exit 0
+  fi
+fi
+
+# not running: launch
+exec wofi --show drun

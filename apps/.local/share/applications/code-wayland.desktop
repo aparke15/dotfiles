@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Visual Studio Code (Wayland)
+Exec=/home/aaron/.local/bin/code-wayland %F
+Terminal=false
+Type=Application
+Icon=code
+Categories=Development;IDE;
+StartupWMClass=Code

@@ -1,0 +1,70 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 28,
+
+  "modules-left": ["hyprland/workspaces"],
+  "modules-center": ["hyprland/window"],
+  "modules-right": [
+    "custom/swaync",
+    "custom/cliphist",
+    "pulseaudio",
+    "network",
+    "battery",
+    "backlight",
+    "clock"
+  ],
+
+  "hyprland/workspaces": { "on-click": "activate", "format": "{name}" },
+
+  "hyprland/window": {
+    "max-length": 50,
+    "separate-outputs": true,
+    "rewrite": { "^(\\s*)$": "" }, // hide when empty
+    "format": "{}"
+  },
+
+  "clock": { 
+    "format": "{:%a %b %d  %H:%M}"
+   },
+
+  "pulseaudio": {
+    "format": "{volume}% {icon}",
+    "format-icons": ["", "", ""],
+    "scroll-step": 4,
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+  },
+
+  "network": {
+    "format-wifi": "",
+    "format-ethernet": "",
+    "format-disconnected": "",
+    "tooltip": true
+  },
+
+  "bluetooth": { "format": "", "format-connected": "" },
+
+  "battery": {
+    "format": "{capacity}% {icon}",
+    "format-icons": ["", "", "", "", ""],
+    "states": { "warning": 20, "critical": 10 }
+  },
+
+  "backlight": { "format": "{percent}% " },
+
+  "tray": { "icon-size": 18, "spacing": 6 },
+
+  "custom/swaync": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "swaync-client -t -sw",
+    "on-click-right": "swaync-client -d"
+  },
+
+  "custom/cliphist": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "bash -lc 'cliphist list | wofi --dmenu | cliphist decode | wl-copy'",
+    "on-click-right": "bash -lc 'cliphist wipe && notify-send \"cliphist\" \"cleared\"'"
+  }
+}

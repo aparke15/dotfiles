@@ -8,7 +8,7 @@ pkgs=(
   hyprland hyprpaper hyprlock hypridle waybar wofi swaync hyprshot
   wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland
   polkit-gnome pipewire wireplumber pavucontrol
-  networkmanager nm-connection-editor bluez blueman
+  networkmanager nm-connection-editor
   brightnessctl playerctl kitty kanshi jq
   xorg-xwayland
 
@@ -24,7 +24,7 @@ pkgs=(
   ufw nftables
 
   # misc
-  nautilus gvfs gvfs-afc gvfs-mtp file-roller
+  nautilus gvfs gvfs-afc gvfs-mtp file-roller gnome-calendar
   curl git stow
   base-devel
   greetd greetd-tuigreet
@@ -34,14 +34,16 @@ sudo pacman -S --needed "${pkgs[@]}"
 
 # enable core services
 sudo systemctl enable --now NetworkManager
-sudo systemctl enable --now bluetooth || true
 sudo systemctl enable --now nftables || true
 
-# ufw (safe defaults) - don't fail bootstrap if kernel/modules aren't ready yet
-sudo ufw --force reset || true
-sudo ufw default deny incoming || true
-sudo ufw default allow outgoing || true
-sudo ufw --force enable || true
+# ufw (safe defaults), first run only: re-running bootstrap keeps any rules you've added.
+# don't fail bootstrap if kernel/modules aren't ready yet
+if ! sudo ufw status 2>/dev/null | grep -q '^Status: active'; then
+  sudo ufw --force reset || true
+  sudo ufw default deny incoming || true
+  sudo ufw default allow outgoing || true
+  sudo ufw --force enable || true
+fi
 
 # oh-my-zsh (optional dependency for your stowed custom)
 if [ ! -d "$HOME/.oh-my-zsh" ]; then

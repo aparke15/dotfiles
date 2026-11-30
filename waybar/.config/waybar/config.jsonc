@@ -89,7 +89,6 @@
     "on-click-right": "nm-connection-editor"
   },
 
-  "bluetooth": { "format": "", "format-connected": "" },
 
   "battery": {
     "interval": 30,

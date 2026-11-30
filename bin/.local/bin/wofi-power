@@ -1,41 +1,18 @@
 #!/usr/bin/env zsh
+# power menu; pressing the bind again while it's open closes it
 set -euo pipefail
 
-PROMPT="power"
-PIDFILE="${XDG_RUNTIME_DIR:-/run/user/$UID}/wofi-${PROMPT}.pid"
+if pgrep -x wofi >/dev/null; then
+  pkill -x wofi
+  exit 0
+fi
 
-toggle_if_running() {
-  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-    # try client close first, else kill pid
-    if command -v wofi-client >/dev/null 2>&1; then
-      wofi-client --close || true
-    else
-      kill "$(cat "$PIDFILE")" || true
-    fi
-    exit 0
-  fi
-}
+choice="$(printf "lock\nsuspend\nreboot\npoweroff\n" | wofi --dmenu --prompt=power || true)"
 
-launch_menu() {
-  # run wofi in background, record pid, then wait; cleanup pidfile on exit
-  (
-    printf "lock\nsuspend\nreboot\npoweroff\n" | \
-      /usr/bin/wofi --dmenu --prompt="$PROMPT"
-  ) &
-  echo $! > "$PIDFILE"
-  wait $(cat "$PIDFILE") 2>/dev/null || true
-  rm -f "$PIDFILE"
-}
-
-toggle_if_running
-
-choice="$(
-  printf "lock\nsuspend\nreboot\npoweroff\n" | /usr/bin/wofi --dmenu --prompt="$PROMPT"
-)"
 case "$choice" in
-  lock)     /usr/bin/hyprlock ;;
-  suspend)  /usr/bin/systemctl suspend ;;
-  reboot)   /usr/bin/systemctl reboot ;;
-  poweroff) /usr/bin/systemctl poweroff ;;
-  ""|*)     : ;;
+  lock)     loginctl lock-session ;;  # goes through hypridle's lock_cmd (no double locks)
+  suspend)  systemctl suspend ;;
+  reboot)   systemctl reboot ;;
+  poweroff) systemctl poweroff ;;
+  *)        : ;;
 esac

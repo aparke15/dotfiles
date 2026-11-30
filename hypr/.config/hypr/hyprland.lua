@@ -121,6 +121,33 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "ease", 
 -- touchpad gestures
 ------------------------------
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- 3-finger swipe up/down opens/closes the Hyprspace overview (see plugins below)
+hl.gesture({ fingers = 3, direction = "up",   action = function() hl.plugin.overview.open() end })
+hl.gesture({ fingers = 3, direction = "down", action = function() hl.plugin.overview.close() end })
+
+------------------------------
+-- plugins
+------------------------------
+-- Hyprspace: macOS/GNOME-style workspace overview (github.com/KZDKM/Hyprspace)
+-- built by hand against the installed headers; rebuild (make all) after hyprland updates,
+-- otherwise hyprland refuses to load it and the overview just won't open.
+hl.plugin.load("/home/aaron/.local/lib/hyprland/Hyprspace.so")
+
+hl.config({
+    plugin = {
+        overview = {
+            panelColor                  = "rgba(29, 32, 33, 0.85)",
+            panelBorderColor            = "rgba(250, 189, 47, 0.28)",
+            workspaceActiveBackground   = "rgba(60, 56, 54, 0.8)",
+            workspaceInactiveBackground = "rgba(40, 40, 40, 0.6)",
+            workspaceActiveBorder       = "rgb(250, 189, 47)",
+            workspaceInactiveBorder     = "rgba(80, 73, 69, 0.8)",
+            autoDrag                    = true,  -- click-drag windows between workspaces
+            exitOnClick                 = true,
+            disableGestures             = true,  -- its built-in swipe doesn't fire here; hl.gesture handles it below
+        },
+    },
+})
 
 ------------------------------
 -- window rules
@@ -218,6 +245,7 @@ hl.bind("SUPER + SHIFT + N", exec("swaync-client -d"))     -- toggle do-not-dist
 hl.bind("SUPER + Return", exec(terminal))
 hl.bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"))
 hl.bind("SUPER + E",      exec("nautilus"))
+hl.bind("SUPER + Tab", function() hl.plugin.overview.toggle() end) -- workspace overview
 hl.bind("SUPER + Escape", exec("hyprlock"))
 hl.bind("SUPER + SHIFT + P", exec("wofi-power"))
 

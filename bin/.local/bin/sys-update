@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+# sys-update: update this machine without ending up in a broken session.
+#
+#   sys-update          pre-flight -> update (paru, flatpak) -> verify -> offer reboot
+#   sys-update verify   only the pre-reboot checks (config, kernels, plugin, grub, pacnew)
+#   sys-update check    post-boot health check of the running session
+#   sys-update check --auto   same, but only if an update is pending a check; reports via notification
+#                             (run from hyprland.lua at login)
+#
+# logs: ~/.local/state/sys-update/   (version snapshots, full logs, rollback commands)
+set -uo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sys-update"
+PENDING="$STATE/pending-check"
+HYPR_CONF="$HOME/.config/hypr/hyprland.lua"
+IDLE_CONF="$HOME/.config/hypr/hypridle.conf"
+PLUGIN_SO="$HOME/.local/lib/hyprland/Hyprspace.so"
+PLUGIN_ABI="$HOME/.local/lib/hyprland/Hyprspace.abi"   # abiHash it was built against
+PLUGIN_SRC="$HOME/src/Hyprspace"
+PLUGIN_REPO="https://github.com/KZDKM/Hyprspace"
+
+# packages whose updates most often break the desktop; called out and given rollback commands
+WATCH=(hyprland hyprlang hyprutils hyprcursor hyprgraphics aquamarine hyprwayland-scanner
+       hypridle hyprlock hyprpaper hyprland-guiutils xdg-desktop-portal-hyprland
+       waybar swaync wofi kitty greetd greetd-tuigreet mesa vulkan-intel
+       linux linux-lts grub systemd pipewire wireplumber networkmanager tlp)
+
+mkdir -p "$STATE"
+STAMP="$(date +%Y-%m-%d_%H%M)"
+LOG="$STATE/$STAMP.log"
+FAILS=0
+WARNS=0
+
+# ---------- output helpers ----------
+if [[ -t 1 ]]; then B=$'\e[1m'; R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; D=$'\e[2m'; N=$'\e[0m'
+else B=; R=; G=; Y=; D=; N=; fi
+log()  { printf '%s\n' "$*" | sed 's/\x1b\[[0-9;]*m//g' >> "$LOG"; }
+say()  { printf '%s\n' "$*"; log "$*"; }
+head_(){ say ""; say "${B}== $* ==${N}"; }
+ok()   { say "  ${G}ok${N}    $*"; }
+warn() { say "  ${Y}warn${N}  $*"; WARNS=$((WARNS+1)); }
+fail() { say "  ${R}FAIL${N}  $*"; FAILS=$((FAILS+1)); }
+info() { say "  ${D}$*${N}"; }
+ask()  { local a; read -r -p "$1 [y/N] " a; [[ "$a" == [yY]* ]]; }
+
+# ---------- version snapshots ----------
+snapshot() { pacman -Q > "$STATE/$1.pkgs"; }
+
+changed_watched() {   # prints "name old new" for watched packages that changed
+  local before="$1" after="$2" p o n
+  for p in "${WATCH[@]}"; do
+    o="$(awk -v p="$p" '$1==p{print $2}' "$before")"
+    n="$(awk -v p="$p" '$1==p{print $2}' "$after")"
+    [[ -n "$o" && "$o" != "$n" ]] && echo "$p $o ${n:-removed}"
+  done
+}
+
+rollback_hint() {     # pacman -U command for watched packages, from the pre-update snapshot
+  local before="$STATE/before.pkgs" after files=() p o n f
+  [[ -f "$before" ]] || return 0
+  after="$(mktemp)"; pacman -Q > "$after"
+  while read -r p o n; do
+    f="$(ls /var/cache/pacman/pkg/"$p-$o"-*.pkg.tar.zst 2>/dev/null | grep -v '\.sig$' | head -1)"
+    [[ -n "$f" ]] && files+=("$f") || info "no cached package for $p $o"
+  done < <(changed_watched "$before" "$after")
+  rm -f "$after"
+  if ((${#files[@]})); then
+    say ""
+    say "${B}to roll back the desktop packages that changed in the last update:${N}"
+    say "  sudo pacman -U ${files[*]}"
+    printf 'sudo pacman -U %s\n' "${files[*]}" > "$STATE/rollback.sh"
+    info "(also saved to $STATE/rollback.sh)"
+  fi
+}
+
+# ---------- pre-flight ----------
+preflight() {
+  head_ "pre-flight"
+  [[ $EUID -ne 0 ]] || { fail "run as your user, not root (paru calls sudo itself)"; exit 1; }
+
+  local ac; ac="$(cat /sys/class/power_supply/AC/online 2>/dev/null || echo 1)"
+  if [[ "$ac" == 1 ]]; then ok "on AC power"
+  else
+    local cap=0 c; for c in /sys/class/power_supply/BAT*/capacity; do (( $(<"$c") > cap )) && cap=$(<"$c"); done
+    warn "on battery (best battery ${cap}%) — plug in before updating"
+    ask "continue on battery?" || exit 1
+  fi
+
+  local free_gb; free_gb=$(( $(df --output=avail / | tail -1) / 1024 / 1024 ))
+  (( free_gb >= 5 )) && ok "${free_gb}G free on /" || { fail "only ${free_gb}G free on / (need 5G)"; exit 1; }
+
+  if curl -fsS -m 10 -o /dev/null https://archlinux.org; then ok "network up"
+  else fail "can't reach archlinux.org"; exit 1; fi
+
+  head_ "arch news (read anything about manual intervention before continuing)"
+  paru -Pw 2>/dev/null | tee -a "$LOG" || true
+
+  head_ "pending updates"
+  local repo aur
+  repo="$(checkupdates 2>/dev/null || true)"
+  aur="$(paru -Qua 2>/dev/null || true)"
+  if [[ -z "$repo$aur" ]]; then ok "nothing to update"; else
+    [[ -n "$repo" ]] && { say "$repo"; }
+    [[ -n "$aur" ]] && { say "${D}aur:${N}"; say "$aur"; }
+    local hot; hot="$(printf '%s\n%s\n' "$repo" "$aur" | awk '{print $1}' | grep -xF -f <(printf '%s\n' "${WATCH[@]}") | paste -sd' ' || true)"
+    [[ -n "$hot" ]] && warn "desktop-critical packages in this update: $hot"
+  fi
+}
+
+# ---------- update ----------
+do_update() {
+  head_ "updating"
+  snapshot before
+  cp "$STATE/before.pkgs" "$STATE/$STAMP.before.pkgs"
+  paru -Syu || { fail "paru -Syu failed — nothing else run. see output above."; exit 1; }
+  if command -v flatpak >/dev/null && [[ -n "$(flatpak list --app 2>/dev/null)" ]]; then
+    flatpak update -y || warn "flatpak update failed"
+  fi
+  snapshot after
+
+  head_ "what changed"
+  local changed; changed="$(changed_watched "$STATE/before.pkgs" "$STATE/after.pkgs")"
+  if [[ -n "$changed" ]]; then
+    while read -r p o n; do say "  $p  $o -> $n"; done <<< "$changed"
+  else info "no desktop-critical packages changed"; fi
+  diff <(cat "$STATE/before.pkgs") <(cat "$STATE/after.pkgs") >> "$LOG" || true
+}
+
+# ---------- pre-reboot verification ----------
+check_hypr_config() {
+  local out errs
+  out="$(Hyprland --verify-config -c "$HYPR_CONF" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
+  # plugins aren't loaded in verify mode, so their options always look unknown: ignore those
+  errs="$(printf '%s\n' "$out" | sed -n '/Config parsing result:/,$p' | tail -n +2 \
+          | grep -v "unknown config key 'plugin\." | grep -v '^\s*$' || true)"
+  if [[ -z "$errs" ]]; then ok "hyprland.lua is valid for Hyprland $(Hyprland --version-json | jq -r .version)"
+  else fail "hyprland.lua has errors with the installed Hyprland:"; say "$errs" | sed 's/^/          /'; fi
+}
+
+check_idle_config() {
+  local errs
+  errs="$(timeout 2 hypridle -c "$IDLE_CONF" 2>&1 | grep -iE 'config error' || true)"
+  [[ -z "$errs" ]] && ok "hypridle.conf parses" || { fail "hypridle.conf errors:"; say "$errs" | sed 's/^/          /'; }
+}
+
+check_kernels() {
+  local d base ver
+  for d in /usr/lib/modules/*/; do
+    [[ -f "$d/pkgbase" ]] || continue
+    base="$(<"$d/pkgbase")"; ver="$(basename "$d")"
+    if [[ ! -f "/boot/vmlinuz-$base" ]]; then fail "$base: /boot/vmlinuz-$base missing"; continue; fi
+    if ! file "/boot/vmlinuz-$base" | grep -qF "version $ver "; then
+      fail "$base: /boot/vmlinuz-$base isn't version $ver (is /boot mounted?)"; continue; fi
+    if [[ ! -f "/boot/initramfs-$base.img" || "/boot/initramfs-$base.img" -ot "/boot/vmlinuz-$base" ]]; then
+      fail "$base: initramfs missing or older than the kernel — run: sudo mkinitcpio -P"; continue; fi
+    ok "kernel $base $ver + initramfs in /boot"
+  done
+}
+
+check_grub() {
+  local before="$STATE/before.pkgs" after="$STATE/after.pkgs"
+  [[ -f "$before" && -f "$after" ]] || return 0
+  if ! diff <(grep '^grub ' "$before") <(grep '^grub ' "$after") >/dev/null; then
+    warn "grub was updated. arch doesn't reinstall it for you; grub's own docs say to run:"
+    info "  sudo grub-install --target=x86_64-efi --efi-directory=<your ESP> --bootloader-id=GRUB"
+    info "  sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    info "  (find the ESP with: findmnt /boot/EFI || lsblk -f | grep vfat)"
+  fi
+}
+
+build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
+  local abi; abi="$(Hyprland --version-json | jq -r .abiHash)"
+  if [[ -f "$PLUGIN_ABI" && "$(<"$PLUGIN_ABI")" == "$abi" && -f "$PLUGIN_SO" ]]; then
+    ok "Hyprspace already built for this Hyprland"; return 0
+  fi
+  info "Hyprland changed: rebuilding Hyprspace..."
+  if [[ ! -d "$PLUGIN_SRC/.git" ]]; then
+    git clone -q "$PLUGIN_REPO" "$PLUGIN_SRC" || { fail "couldn't clone $PLUGIN_REPO"; return 1; }
+  fi
+  git -C "$PLUGIN_SRC" pull -q --ff-only || warn "couldn't update Hyprspace source; building what's there"
+  if make -C "$PLUGIN_SRC" all >>"$LOG" 2>&1; then
+    mkdir -p "$(dirname "$PLUGIN_SO")"
+    # copy then rename: never overwrite the .so the running Hyprland has loaded
+    cp "$PLUGIN_SRC/Hyprspace.so" "$PLUGIN_SO.new" && mv -f "$PLUGIN_SO.new" "$PLUGIN_SO"
+    echo "$abi" > "$PLUGIN_ABI"
+    ok "Hyprspace rebuilt for Hyprland $(Hyprland --version-json | jq -r .version)"
+  else
+    warn "Hyprspace doesn't build against this Hyprland yet (log: $LOG)."
+    info "the desktop still works; only the overview (SUPER+Tab / 3-finger swipe up) won't."
+    info "check $PLUGIN_REPO for a release that supports it, then: sys-update verify"
+  fi
+}
+
+check_pacnew() {
+  local files; files="$(pacdiff -o 2>/dev/null || true)"
+  if [[ -z "$files" ]]; then ok "no .pacnew/.pacsave files"
+  else warn "config files with pending .pacnew/.pacsave (merge with: sudo DIFFPROG='code -d --wait' pacdiff):"
+       say "$files" | sed 's/^/          /'; fi
+}
+
+verify() {
+  head_ "checking before reboot"
+  check_hypr_config
+  check_idle_config
+  check_kernels
+  build_plugin
+  check_pacnew
+  local orphans; orphans="$(pacman -Qdtq 2>/dev/null | wc -l)"
+  (( orphans )) && info "$orphans orphaned packages (review: pacman -Qdt)"
+  if command -v fwupdmgr >/dev/null; then
+    local fw; fw="$(timeout 20 fwupdmgr get-updates --no-unreported-check 2>/dev/null | grep -c 'New version' || true)"
+    (( fw )) && info "$fw firmware update(s) available: fwupdmgr update (plugged in, then reboot)"
+  fi
+}
+
+# ---------- post-boot health check ----------
+# match by command path too: process names are cut to 15 chars (xdg-desktop-portal-hyprland)
+running() { pgrep -x "$1" >/dev/null 2>&1 || pgrep -f "(^|/)$1( |$)" >/dev/null; }
+
+post_check() {
+  head_ "session health ($(uname -r), Hyprland $(hyprctl version -j 2>/dev/null | jq -r .version))"
+
+  if ! hyprctl version >/dev/null 2>&1; then fail "not inside a Hyprland session (run this from a terminal in Hyprland)"; return; fi
+
+  local errs; errs="$(hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)"
+  [[ -z "$errs" ]] && ok "no Hyprland config errors" || { fail "Hyprland config errors:"; say "$errs" | sed 's/^/          /'; }
+
+  # binds that only exist in our hyprland.lua: if they're missing, Hyprland is on a default/fallback config
+  local binds; binds="$(hyprctl binds -j 2>/dev/null)"
+  if jq -e 'any(.[]; .key=="grave" and .modmask==64) and any(.[]; .key=="Tab" and .modmask==64)' <<<"$binds" >/dev/null; then
+    ok "your hyprland.lua is the active config"
+  else fail "your keybinds aren't loaded: Hyprland is running a default or fallback config"; fi
+
+  hyprctl plugin list 2>/dev/null | grep -q Hyprspace && ok "Hyprspace overview loaded" \
+    || warn "Hyprspace not loaded (overview off). run: sys-update verify, then log out and in"
+
+  local p
+  for p in waybar swaync hypridle hyprpaper kanshi xdg-desktop-portal-hyprland; do
+    running "$p" && ok "$p running" || fail "$p isn't running"
+  done
+  pgrep -f 'wl-paste --type text --watch cliphist' >/dev/null && ok "clipboard history running" \
+    || fail "clipboard history (wl-paste | cliphist) isn't running"
+
+  [[ -d "/usr/lib/modules/$(uname -r)" ]] && ok "running kernel matches installed modules" \
+    || warn "kernel was updated since boot: reboot to finish"
+
+  local failed
+  failed="$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | paste -sd' ')"
+  [[ -z "$failed" ]] && ok "no failed system services" || fail "failed system services: $failed (systemctl status <name>)"
+  failed="$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | paste -sd' ')"
+  [[ -z "$failed" ]] && ok "no failed user services" || fail "failed user services: $failed (systemctl --user status <name>)"
+
+  [[ "$(nmcli -t networking connectivity 2>/dev/null)" == full ]] && ok "network connectivity" || warn "no full network connectivity"
+  wpctl inspect @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1 && ok "audio output available" || fail "no default audio output (pipewire/wireplumber)"
+
+  local b bad=""
+  for b in /sys/class/power_supply/BAT*; do
+    [[ "$(cat "$b/charge_control_end_threshold" 2>/dev/null)" == 80 ]] || bad+=" $(basename "$b")"
+  done
+  [[ -z "$bad" ]] && ok "battery charge limits active" || warn "charge limit not 80% on:$bad (sudo tlp start)"
+  swapon --show=NAME --noheadings | grep -q zram && ok "zram swap active" || warn "zram swap not active"
+
+  local jerr; jerr="$(journalctl -b -p err --no-pager -q 2>/dev/null | wc -l)"
+  info "$jerr error-level journal lines this boot (journalctl -b -p err)"
+}
+
+summary() {
+  say ""
+  if (( FAILS )); then say "${R}${B}$FAILS problem(s)${N}, $WARNS warning(s). full log: $LOG"
+  elif (( WARNS )); then say "${Y}${B}ok with $WARNS warning(s)${N}. full log: $LOG"
+  else say "${G}${B}all good${N}. full log: $LOG"; fi
+}
+
+# ---------- main ----------
+case "${1:-}" in
+  check)
+    if [[ "${2:-}" == "--auto" ]]; then
+      [[ -f "$PENDING" ]] || exit 0
+      sleep 15   # let the session finish starting
+      post_check > /dev/null
+      if (( FAILS )); then
+        rollback_hint > /dev/null
+        notify-send -u critical "sys-update: $FAILS problem(s) after update" \
+          "Run sys-update check in a terminal for details. Rollback: $STATE/rollback.sh"
+      else
+        note=""; (( WARNS )) && note=" ($WARNS warning(s): run sys-update check)"
+        notify-send "sys-update" "Update looks good: session is healthy$note"
+      fi
+      rm -f "$PENDING"
+    else
+      post_check; (( FAILS )) && rollback_hint; summary; rm -f "$PENDING"
+    fi
+    exit $(( FAILS > 0 ))
+    ;;
+  verify)
+    verify; summary; exit $(( FAILS > 0 ))
+    ;;
+  ""|update)
+    preflight
+    ask "update now?" || exit 0
+    do_update
+    verify
+    check_grub
+    summary
+    if (( FAILS )); then
+      say ""
+      say "${R}don't reboot yet.${N} fix the problems above (or roll back), then run: sys-update verify"
+      rollback_hint
+      exit 1
+    fi
+    touch "$PENDING"
+    if ask "reboot now? (a health check runs automatically after you log back in)"; then
+      systemctl reboot
+    else
+      info "reboot when ready; the health check runs at next login, or run: sys-update check"
+    fi
+    ;;
+  -h|--help|help)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    echo "unknown command: $1 (try: sys-update help)" >&2; exit 2
+    ;;
+esac

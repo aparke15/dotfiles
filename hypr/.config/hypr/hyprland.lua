@@ -185,6 +185,9 @@ hl.on("hyprland.start", function()
     -- clipboard history (read by cliphist list)
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
+
+    -- after a sys-update reboot: health-check the session and report via notification
+    hl.exec_cmd("/home/aaron/.local/bin/sys-update check --auto")
 end)
 
 ------------------------------

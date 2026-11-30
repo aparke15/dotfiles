@@ -1,0 +1,134 @@
+# Cheat sheet
+
+Getting around this setup. `SUPER` is the Windows/logo key. Details and the "why" are in the
+[README](README.md).
+
+## Windows and workspaces
+
+| Keys | Does |
+|---|---|
+| `SUPER + Return` | terminal (kitty) |
+| `SUPER + D` | app launcher (press again to close) |
+| `SUPER + E` | files (nautilus) |
+| `SUPER + Q` | close window |
+| `SUPER + H` / `J` / `K` / `L` | focus left / down / up / right |
+| `SUPER + SHIFT + H` / `J` / `K` / `L` | move window left / down / up / right |
+| `SUPER + 1`–`9` | go to workspace |
+| `SUPER + SHIFT + 1`–`9` | move window to workspace |
+| `SUPER + F` | float / tile window |
+| `SUPER + SHIFT + F` | fullscreen |
+| `SUPER + M` | maximize (keeps the bar) |
+| `SUPER + Space` | flip split direction |
+| `` SUPER + ` `` | show / hide scratchpad workspace |
+| `` SUPER + SHIFT + ` `` | send window to scratchpad |
+| `SUPER + drag` | move window with the mouse |
+| `SUPER + right-drag` | resize window with the mouse |
+
+## Overview and gestures
+
+| Do | Gets |
+|---|---|
+| `SUPER + Tab` or 3-finger swipe **up** | workspace overview |
+| 3-finger swipe **down**, `Esc`, or click | close overview |
+| in the overview: click a workspace | switch to it |
+| in the overview: drag a window onto a workspace | move it there |
+| 3-finger swipe left / right | previous / next workspace |
+
+Scrolling is traditional (content moves opposite to your fingers).
+
+## System
+
+| Keys | Does |
+|---|---|
+| `SUPER + Escape` | lock |
+| `SUPER + SHIFT + P` | power menu: lock / suspend / reboot / poweroff |
+| `SUPER + N` | notification panel (has a brightness slider) |
+| `SUPER + SHIFT + N` | do not disturb on/off |
+| `SUPER + V` | clipboard history (pick to copy) |
+| `SUPER + S` | screenshot a region to `~/Pictures` |
+| `SUPER + SHIFT + S` | screenshot a window to `~/Pictures` |
+| `SUPER + C` | screenshot a region to the clipboard |
+| `SUPER + SHIFT + B` | re-apply wallpaper |
+| `SUPER + SHIFT + C` | reload Hyprland config |
+| volume / mute / mic / brightness / media keys | work as labelled (volume stops at 100%, brightness at 1%) |
+
+## Top bar (waybar)
+
+Hover any module for details.
+
+| Module | Left click | Right click | Middle click | Scroll |
+|---|---|---|---|---|
+| workspaces | switch | | | previous / next workspace |
+| bell | notification panel | do not disturb | | |
+| clipboard | pick from history | delete one entry | **wipe history** | |
+| volume | mute | mixer (pavucontrol) | mute mic | volume |
+| wifi | connect (nmtui) | connection editor | | |
+| battery | | | | |
+| brightness | panel with slider | | | brightness |
+| clock | GNOME Calendar | month / year view | back to today | change month |
+
+## Terminal (kitty)
+
+| Keys | Does |
+|---|---|
+| `Ctrl + Shift + Enter` | new split window |
+| `Ctrl + Shift + T` / `W` | new tab / close window |
+| `Ctrl + Shift + ]` / `[` | next / previous tab |
+| `Ctrl + Shift + C` / `V` | copy / paste |
+
+## Shell
+
+| Type | Gets |
+|---|---|
+| `Ctrl + R` | fuzzy search command history |
+| `Ctrl + T` | fuzzy pick a file, insert its path |
+| `Alt + C` | fuzzy pick a folder and cd into it |
+| `cd foo` | zoxide: jumps to the best match for "foo" among folders you've visited |
+| `zi` | zoxide, pick interactively |
+| `zz` | back to the previous folder |
+| `ls` / `ll` / `lt` | eza: list / long list with hidden files and git status / 2-level tree |
+| `cat file` | bat with syntax highlighting |
+| `rg text` | ripgrep, including hidden files (not `.git`) |
+| `fda name` | fd, including hidden and ignored files |
+| `gs` | `git status -sb` |
+| `gds` | git diff without delta/difftastic |
+| a folder name on its own | cd into it |
+
+Projects with an `.nvmrc` switch Node automatically when you `cd` in.
+
+## Common tasks
+
+| Want to | Do |
+|---|---|
+| update the system | `sys-update` (never plain `paru -Syu`) |
+| check everything's healthy | `sys-update check` |
+| check config after editing `hyprland.lua` | `sys-update verify` |
+| connect to wifi | click the wifi icon, or run `nmtui` |
+| change audio output / input | right-click the volume icon |
+| charge to 100% for a trip | `sudo tlp fullcharge` (back to 80% after reboot) |
+| change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
+| set up a new monitor layout | `hyprctl monitors` for names, then edit `~/.config/kanshi/config` |
+| check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
+| reload the bar / notifications | `pkill -SIGUSR2 waybar` / `swaync-client -R && swaync-client -rs` |
+| change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
+| edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Hyprland config | `~/.config/hypr/hyprland.lua` |
+| update logs + rollback command | `~/.local/state/sys-update/` |
+| Hyprland log | `$XDG_RUNTIME_DIR/hypr/*/hyprland.log` |
+| screenshots | `~/Pictures` |
+| Hyprspace plugin source / build | `~/src/Hyprspace` → `~/.local/lib/hyprland/Hyprspace.so` |
+
+## If it breaks
+
+| Symptom | Try |
+|---|---|
+| desktop looks default, keys don't work | `SUPER + Return` (or `SUPER + Q`) for a terminal, then `sys-update check` |
+| Hyprland won't start | `Ctrl + Alt + F2`, log in, `sh ~/.local/state/sys-update/rollback.sh` |
+| machine won't boot | GRUB → *Advanced options* → the other kernel (`linux` / `linux-lts`) |
+| overview won't open | `sys-update verify` (rebuilds Hyprspace), then log out and in |
+| broke a config file | `git -C ~/dotfiles diff`, then `git -C ~/dotfiles checkout -- <file>` |

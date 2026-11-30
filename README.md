@@ -1,40 +1,165 @@
 # dotfiles
 
-Arch + Hyprland setup (gruvbox), managed with [GNU Stow](https://www.gnu.org/software/stow/).
-Each top-level folder is a stow package that mirrors `$HOME`, except `etc/`, which mirrors `/`.
+Arch + Hyprland on a ThinkPad T480 (14" 2560x1440, two batteries), gruvbox everywhere.
+Managed with [GNU Stow](https://www.gnu.org/software/stow/): each top-level folder is a package
+whose contents mirror `$HOME`. The exceptions are `etc/` (stowed into `/`) and `system/` (copied
+into `/etc`, see [System config](#system-config-system)).
 
-## Setup
+**Day-to-day keys, gestures and commands: [CHEATSHEET.md](CHEATSHEET.md).**
+
+- [Install on a new machine](#install-on-a-new-machine)
+- [What's in here](#whats-in-here)
+- [How the desktop fits together](#how-the-desktop-fits-together)
+- [Shell](#shell)
+- [Updating: `sys-update`](#updating-sys-update)
+- [System config (`system/`)](#system-config-system)
+- [Hyprspace (workspace overview plugin)](#hyprspace-workspace-overview-plugin)
+- [When things break](#when-things-break)
+
+## Install on a new machine
+
+Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `aaron`), then:
 
 ```bash
-./scripts/bootstrap.sh       # install packages, enable services, then stow everything
-./scripts/stow.sh            # just (re)stow the $HOME packages
-sudo ./scripts/stow-etc.sh   # stow etc/ into / (greetd config)
-./scripts/theme-setup.sh     # gtk/icon/cursor themes (needs CURSOR_ASSET_URL, see the script)
-./scripts/system-setup.sh    # battery care, zram swap, pacman cache cleanup, fwupd (needs sudo)
+./scripts/bootstrap.sh       # packages, services, oh-my-zsh, paru, nvm, AUR apps, stow, system-setup
+./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
+sudo ./scripts/stow-etc.sh   # greetd login screen config into /etc
+sudo systemctl enable --now greetd
+sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
 ```
 
-## Keybinds
+Log in through greetd (tuigreet), which starts Hyprland.
 
-Defined in `hypr/.config/hypr/hyprland.lua`.
+Every script is safe to re-run:
 
-| Keys | Action |
+- `bootstrap.sh` only does the full `pacman -Syu` on its first run. It leaves a marker in
+  `~/.local/state/dotfiles/bootstrapped`, and after that only installs packages that are missing,
+  so updates always go through `sys-update`.
+- The stow scripts leave existing links alone and remove links to files deleted from the repo.
+  They avoid `stow -R` on purpose: it briefly removes `~/.config/hypr`, which Hyprland's
+  auto-reload can catch, falling back to a default config.
+
+Each can also be run on its own:
+
+| Script | Does |
 |---|---|
-| `SUPER + Return` / `D` / `E` | terminal (kitty) / app launcher / files (nautilus) |
-| `SUPER + Q` | close window |
-| `SUPER + F` | toggle floating |
-| `SUPER + SHIFT + F` / `SUPER + M` | fullscreen / maximize (keeps the bar) |
-| `SUPER + Space` | toggle split direction |
-| `SUPER + H J K L` (+ `SHIFT`) | focus (move) window left / down / up / right |
-| `SUPER + 1–9` (+ `SHIFT`) | go to (move window to) workspace |
-| `SUPER + `` ` `` (+ `SHIFT`) | show/hide scratchpad (send window to it) |
-| `SUPER + Tab`, 3-finger swipe up/down | workspace overview (Hyprspace) |
-| 3-finger swipe left/right | switch workspace |
-| `SUPER + drag` / `SUPER + right-drag` | move / resize window |
-| `SUPER + S` / `SHIFT + S` / `C` | screenshot region / window to ~/Pictures, region to clipboard |
-| `SUPER + V` | clipboard history |
-| `SUPER + N` / `SHIFT + N` | notification panel / do-not-disturb |
-| `SUPER + Escape` / `SUPER + SHIFT + P` | lock / power menu |
-| `SUPER + SHIFT + B` / `SHIFT + C` | re-apply wallpaper / reload Hyprland |
+| `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
+| `scripts/stow-etc.sh` | `sudo stow -t / etc` |
+| `scripts/system-setup.sh` | TLP, zram, paccache, fwupd; copies `system/` into `/etc` (needs sudo) |
+| `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
+
+## What's in here
+
+| Package | Configures | Notes |
+|---|---|---|
+| `hypr` | `~/.config/hypr/` | `hyprland.lua` (the live config, Lua format), `hypridle.conf`, `hyprlock.conf`, `hyprpaper.conf` |
+| `waybar` | `~/.config/waybar/` | top bar; every module has hover info and click/scroll actions |
+| `swaync` | `~/.config/swaync/` | notification daemon + panel (with a brightness slider) |
+| `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history and power |
+| `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
+| `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
+| `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml`, `~/.config/zsh/` | see [Shell](#shell) |
+| `git` | `~/.gitconfig` | delta as pager, difftastic for `git add -p`, `main` as default branch |
+| `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
+| `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
+| `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
+| `bin` | `~/.local/bin/` | scripts below |
+| `etc` | `/etc/greetd/config.toml` | tuigreet login, remembers the user, launches `start-hyprland` |
+| `system` | `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
+
+This repo is public. `.gitignore` blocks common secret files (`*.pem`, `*.key`, anything named
+`*secret*` / `*token*` / `*credentials*`) and local-only overrides (`*.local.*`, `*-local.*`).
+Check before committing anything new.
+
+Scripts in `bin/.local/bin/`:
+
+| Script | Used by | Does |
+|---|---|---|
+| `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
+| `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
+| `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
+| `wofi-power` | `SUPER + SHIFT + P` | lock / suspend / reboot / poweroff menu |
+| `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
+
+## How the desktop fits together
+
+**At login** `hyprland.lua` starts: polkit agent, desktop portals, hyprpaper, hypridle, waybar,
+swaync, kanshi, clipboard history (`wl-paste --watch cliphist store`), and the post-update health
+check. It also loads the Hyprspace plugin.
+
+**Idle** (`hypridle.conf`):
+
+| After | On AC | On battery |
+|---|---|---|
+| 5 min | – | dim to 20% (restored on input) |
+| 15 min | lock | lock |
+| 60 min | – | screen off |
+| 120 min | – | suspend |
+
+Locking always goes through `loginctl lock-session`, and the lock command is guarded, so you never
+get two lock screens. The session also locks before sleep.
+
+**Wallpaper**: `~/Pictures/wallpapers/current.jpg` on every monitor (`hyprpaper.conf`, also the
+lock screen background). Replace the file, then press `SUPER + SHIFT + B`.
+
+**Monitors**: kanshi switches profiles when displays are plugged in or out. Get output names with
+`hyprctl monitors` and edit `kanshi/.config/kanshi/config`.
+
+**Window rules**: picture-in-picture, pavucontrol, blueman and nm-connection-editor float; file
+managers open at 1200x800; kitty is slightly transparent; Brave is always opaque and unblurred.
+
+**Brave / VS Code** run natively on Wayland via `~/.config/brave-flags.conf` and
+`~/.config/code-flags.conf` (one flag per line). Restart the app after editing.
+
+## Shell
+
+zsh with oh-my-zsh (only the `git` plugin), system-installed autosuggestions and syntax
+highlighting, fzf, and a starship prompt. `~/.zshenv` adds `~/.local/bin` to `PATH` and sets
+`EDITOR="code --wait"`.
+
+- **nvm** loads normally. `~/.config/zsh/nvm-auto-use.zsh` switches Node when you `cd` into a
+  project with an `.nvmrc`, installing the version if needed and enabling corepack. It does
+  nothing when the version already matches.
+- **pnpm** is on `PATH` via `PNPM_HOME`.
+- Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
+
+## Updating: `sys-update`
+
+Run `sys-update` instead of `paru -Syu`. It exists because Hyprland updates can change the config
+format: one update left the session on a default config. It walks through:
+
+1. **Pre-flight**: refuses to run as root; warns on battery; needs 5G free and network; shows Arch
+   news (read anything about manual intervention); lists pending updates and calls out
+   desktop-critical ones (Hyprland stack, waybar, kernels, mesa, grub, greetd, …).
+2. **Update**: `paru -Syu` (repo + AUR, interactive), then `flatpak update`. Package versions
+   before and after are saved.
+3. **Verify before reboot**:
+   - `hyprland.lua` is checked with the **new** Hyprland (`Hyprland --verify-config`).
+   - `hypridle.conf` is checked too.
+   - Every installed kernel has a matching `/boot/vmlinuz-*` and a newer initramfs.
+   - Hyprspace is rebuilt if Hyprland's ABI changed.
+   - You're warned if grub was updated (Arch doesn't reinstall it), and about `.pacnew` files.
+4. If anything **failed**, it says don't reboot and prints a `sudo pacman -U …` rollback command
+   for the desktop packages that changed (also saved to `~/.local/state/sys-update/rollback.sh`).
+5. Otherwise it offers to **reboot**. At the next login it **health-checks the session**
+   automatically and sends a notification.
+
+The health check (`sys-update check`, runnable any time) confirms:
+
+- Hyprland has no config errors, and **your** keybinds are loaded (not a fallback config).
+- Hyprspace is loaded.
+- waybar, swaync, hypridle, hyprpaper, kanshi, the portal and clipboard history are running.
+- The running kernel matches the installed modules, and no system or user services have failed.
+- Network and audio work.
+- The battery charge limits and zram swap are active.
+
+| Command | Does |
+|---|---|
+| `sys-update` | the full flow above |
+| `sys-update verify` | only the pre-reboot checks (e.g. after editing `hyprland.lua`) |
+| `sys-update check` | only the session health check |
+
+Logs, version snapshots and the rollback command live in `~/.local/state/sys-update/`.
 
 ## System config (`system/`)
 
@@ -50,60 +175,57 @@ so a symlink into this repo would point at nothing. After editing one, re-run
   swap in RAM, half of RAM up to 8 GiB. There's no disk swap on this machine.
 - **paccache.timer**: trims the pacman package cache weekly, keeping the last 3 versions.
 - **fwupd**: BIOS / Thunderbolt firmware from Lenovo via LVFS. Check with
-  `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`.
+  `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`. BIOS updates
+  need the EFI partition (`nvme0n1p1`) mounted.
 
 ## Hyprspace (workspace overview plugin)
 
-`hypr/.config/hypr/hyprland.lua` loads the [Hyprspace](https://github.com/KZDKM/Hyprspace)
-plugin from `~/.local/lib/hyprland/Hyprspace.so`. The compiled plugin is **not** in this repo,
-so it has to be built:
+`hyprland.lua` loads [Hyprspace](https://github.com/KZDKM/Hyprspace) from
+`~/.local/lib/hyprland/Hyprspace.so`. The compiled plugin is **not** in this repo, and a plugin
+only loads into the exact Hyprland build it was compiled against. When it's missing or out of
+date, nothing crashes: the overview just won't open.
 
-- on a new machine
-- after every Hyprland update, because a plugin only loads into the exact Hyprland version it
-  was built against
-
-When it's missing or out of date, nothing crashes: the overview just won't open, and
-`hyprctl plugin list` won't show Hyprspace.
-
-### Build / rebuild
-
-Needs `base-devel` and the Hyprland headers (they come with the `hyprland` package).
+**`sys-update` handles this**: after any Hyprland update it rebuilds the plugin from
+`~/src/Hyprspace` (cloning it the first time). It records what it was built for in
+`~/.local/lib/hyprland/Hyprspace.abi`. To do it by hand, run `sys-update verify`, or:
 
 ```bash
 git clone https://github.com/KZDKM/Hyprspace ~/src/Hyprspace   # first time only
-cd ~/src/Hyprspace
-git pull
-make all
-mkdir -p ~/.local/lib/hyprland
-cp Hyprspace.so ~/.local/lib/hyprland/
+cd ~/src/Hyprspace && git pull && make all
+# copy then rename: overwriting the .so in place can crash the running Hyprland
+cp Hyprspace.so ~/.local/lib/hyprland/Hyprspace.so.new
+mv ~/.local/lib/hyprland/Hyprspace.so.new ~/.local/lib/hyprland/Hyprspace.so
 ```
 
-Then log out and back in, so Hyprland loads the new build.
+Then log out and back in. If the build fails, Hyprspace doesn't support that Hyprland yet. Check
+the note at the top of its README.
 
-If Hyprspace doesn't support your Hyprland version yet, the build fails. Check the note at the
-top of its README for the latest supported version.
-
-### Controls
-
-- `SUPER + Tab`: toggle the overview
-- 3-finger swipe up / down: open / close it
-- click a workspace to switch to it, or drag a window onto one to move it there
-- Esc or a click closes it
-
-The swipes go through `hl.gesture` rather than the plugin's own gesture support
+The 3-finger swipes go through `hl.gesture` rather than the plugin's own gesture support
 (`disableGestures = true`), because the plugin's built-in swipe never fired on this setup.
+Hyprland's plugin manager (`hyprpm`) is an alternative to building by hand. If you switch, remove
+the `hl.plugin.load(...)` line and follow the
+[Hyprland wiki](https://wiki.hypr.land/Plugins/Using-Plugins/).
 
-### Alternative: hyprpm
+## When things break
 
-Hyprland's plugin manager can rebuild plugins automatically after updates:
+**Hyprland starts but looks default / keybinds don't work**: the config failed to load.
 
-```bash
-sudo pacman -S hyprpm
-hyprpm update
-hyprpm add https://github.com/KZDKM/Hyprspace
-hyprpm enable Hyprspace
-```
+- Open a terminal with `SUPER + Return`. If that doesn't work, Hyprland's default terminal bind
+  is usually `SUPER + Q`.
+- Run `sys-update check` and `hyprctl configerrors`.
+- Check the config against the installed Hyprland: `Hyprland --verify-config -c ~/.config/hypr/hyprland.lua`.
+  Lines about `plugin.overview` keys are expected in verify mode.
+- Hyprland's own log: `$XDG_RUNTIME_DIR/hypr/*/hyprland.log`.
 
-If you switch to it, remove the `hl.plugin.load(...)` line in `hyprland.lua` so the plugin isn't
-loaded twice, and follow the [Hyprland wiki](https://wiki.hypr.land/Plugins/Using-Plugins/) for
-loading hyprpm plugins at startup.
+**Hyprland won't start at all**:
+
+1. Switch to a text console with `Ctrl + Alt + F2` and log in.
+2. Roll back the last update with `sh ~/.local/state/sys-update/rollback.sh`, or pick
+   older versions from `/var/cache/pacman/pkg/` with `sudo pacman -U`.
+3. Back on `Ctrl + Alt + F1`, log in again.
+
+**The system won't boot**: in the GRUB menu, open *Advanced options* and pick the other kernel.
+Both `linux` and `linux-lts` are installed so one can stand in for the other.
+
+**Broke a config file**: everything here is in git. Run `git -C ~/dotfiles diff`, then
+`git -C ~/dotfiles checkout -- <file>`.

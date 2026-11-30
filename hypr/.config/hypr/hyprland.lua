@@ -39,7 +39,7 @@ hl.config({
         repeat_rate  = 40,    -- key repeat rate (hz)
 
         touchpad = {
-            natural_scroll          = true,
+            natural_scroll          = false, -- traditional: scrollbar follows fingers
             tap_to_click            = true,
             middle_button_emulation = true,
             scroll_factor           = 0.9,  -- slower scroll on high-dpi

@@ -15,7 +15,7 @@ RIGHT=(quick)                       # popups pinned to the right edge instead of
 GAP=6                               # space between the bar and the popup
 
 command -v eww >/dev/null || { notify-send "bar-popup" "eww isn't installed"; exit 1; }
-eww ping >/dev/null 2>&1 || { eww daemon; for _ in $(seq 50); do eww ping >/dev/null 2>&1 && break; sleep 0.1; done; }
+"$HOME/.local/bin/eww-ok" || exit 1   # start eww, or restart it if it's wedged
 
 is_open() { eww active-windows 2>/dev/null | grep -q "^popup-$1:"; }
 

@@ -9,10 +9,14 @@ fi
 
 choice="$(printf "lock\nsuspend\nreboot\npoweroff\n" | wofi --dmenu --prompt=power || true)"
 
+save_session() { "$HOME/.local/bin/session" save "$@" >/dev/null 2>&1 || true; }
+# restart reopens windows at next login when the power menu's "Reopen windows at next login" is on
+reopen_flag() { [[ "$("$HOME/.local/bin/session" pref 2>/dev/null)" != off ]] && echo --restore-next; }
+
 case "$choice" in
   lock)     loginctl lock-session ;;  # goes through hypridle's lock_cmd (no double locks)
   suspend)  systemctl suspend ;;
-  reboot)   systemctl reboot ;;
-  poweroff) systemctl poweroff ;;
+  reboot)   save_session $(reopen_flag); systemctl reboot ;;
+  poweroff) save_session; systemctl poweroff ;;
   *)        : ;;
 esac

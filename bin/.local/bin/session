@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Save the open windows and reopen them later, on the same workspaces.
+
+  session save                save now (also every 5 min, and before logout/reboot/poweroff)
+  session save --restore-next save, and reopen these windows automatically at the next login
+                              (power menu restart/log out when "Reopen windows at next login"
+                              is on, and sys-update's reboot if you say yes)
+  session autosave            save every 5 minutes (started from hyprland.lua)
+  session login               at login: restore if the last restart asked for it (no prompt)
+  session restore             reopen the previous session now (quick settings button)
+  session pref [on|off|toggle] the power menu's "Reopen windows at next login" setting
+  session list                show the saved sessions
+
+What's saved: per window the app, title, workspace, floating position/size, and for kitty the
+folder its shell was in; plus which monitor each workspace was on. Restoring:
+  - starts each app once (apps like Brave and VS Code reopen their own windows; Brave needs
+    "Continue where you left off" on), placing it with a Hyprland exec rule
+  - waits until each app's windows have all appeared and their titles have settled (VS Code
+    shows a generic title until its folder loads), then pairs them to the saved windows by
+    title and moves each to its workspace; floating windows get their size/position back
+  - moves each workspace back to the monitor it was on (if that monitor is connected)
+  - kitty windows reopen in their folder; running programs inside them aren't restored
+One file per Hyprland session (named after HYPRLAND_INSTANCE_SIGNATURE), last 5 kept, so a new
+login never overwrites the session you'd want back.
+"""
+import difflib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+DIR = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/session"
+KEEP = 5
+AUTOSAVE_EVERY = 300
+PLACE_TIMEOUT = 45       # give up on windows that haven't appeared by then
+SETTLE = 1.5             # a window's title must be unchanged this long before it's matched
+QUIET = 5                # ...and no new window of that app for this long (when fewer appeared)
+MARKER = f"{DIR}/restore-next"
+PREF = f"{DIR}/reopen-after-restart"
+# one-off or helper windows that shouldn't come back
+EXCLUDE = {"sys-update", "sysmon", "nmtui", "session-test", "kitty-config-test",
+           "polkit-gnome-authentication-agent-1", "xdg-desktop-portal-gtk", "wofi", "pinentry",
+           "org.freedesktop.impl.portal.desktop.gtk"}
+NAMES = {"com.microsoft.VSCode": "VS Code", "brave-browser": "Brave", "kitty": "kitty",
+         "com.anthropic.Claude": "Claude", "org.gnome.Nautilus": "Files"}
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def hypr(*args):
+    return json.loads(run("hyprctl", *args, "-j").stdout or "[]")
+
+
+def dispatch(lua):
+    return run("hyprctl", "dispatch", lua)
+
+
+def lua_str(s):
+    return json.dumps(s, ensure_ascii=False)   # a JSON string is a valid Lua string literal here
+
+
+def instance():
+    return os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or hypr("instances")[0]["instance"]
+
+
+def cmdline(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+    except OSError:
+        return []
+    # Electron/Chromium apps rewrite their argv as ONE space-separated string
+    if len(argv) == 1 and " " in argv[0] and not os.path.exists(argv[0]):
+        argv = argv[0].split()
+    return argv
+
+
+SHELLS = {"zsh", "bash", "fish", "sh", "dash", "nu", "xonsh"}
+
+
+def child_cwd(pid):
+    """folder of the shell running inside a kitty window (kitty has other helper children too)"""
+    fallback = HOME
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat") as f:
+                raw = f.read()
+            comm = raw[raw.index("(") + 1:raw.rindex(")")]
+            ppid = int(raw.rsplit(")", 1)[1].split()[1])
+            if ppid == pid:
+                cwd = os.readlink(f"/proc/{d}/cwd")
+                if comm.lstrip("-") in SHELLS:
+                    return cwd
+                fallback = cwd
+        except (OSError, ValueError, IndexError):
+            pass
+    return fallback
+
+
+def launch_cmd(cls, argv, pid):
+    """the command to start this app again, or None to skip it"""
+    if not argv:
+        return None
+    exe = os.path.basename(argv[0])
+    if cls == "kitty" or exe == "kitty":
+        # plain terminals only: kitty with -e/--class etc. is a one-off (updates, top, nmtui)
+        if any(a in ("-e", "--class", "--hold") or a.startswith("--class=") for a in argv[1:]):
+            return None
+        return ["kitty", "--directory", child_cwd(pid)]
+    # prefer the launcher in PATH (e.g. /usr/bin/brave adds brave-flags.conf); drop file/URL
+    # arguments, the app restores its own windows
+    return [exe] if shutil.which(exe) else [argv[0]]
+
+
+def save(quiet=False):
+    windows = []
+    for c in hypr("clients"):
+        cls = c.get("class") or c.get("initialClass") or ""
+        if not c.get("mapped") or c.get("pid", 0) <= 0 or not cls or cls in EXCLUDE:
+            continue
+        cmd = launch_cmd(cls, cmdline(c["pid"]), c["pid"])
+        if not cmd:
+            continue
+        windows.append({
+            "class": cls, "title": c.get("title", ""), "pid": c["pid"], "cmd": cmd,
+            "workspace": c["workspace"]["name"], "floating": c.get("floating", False),
+            "at": c.get("at"), "size": c.get("size"),
+        })
+    if not windows:
+        return None  # never replace a session with an empty one
+    mons = hypr("monitors")
+    active = [m["activeWorkspace"]["name"] for m in sorted(mons, key=lambda m: m.get("focused", False))]
+    ws_monitor = {w["name"]: w["monitor"] for w in hypr("workspaces") if w.get("monitor")}
+    os.makedirs(DIR, exist_ok=True)
+    path = f"{DIR}/{instance()}.json"
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"time": time.time(), "windows": windows, "active": active,
+                   "monitors": ws_monitor}, f, indent=1)
+    os.replace(tmp, path)
+    for old in sorted(sessions(), key=os.path.getmtime)[:-KEEP]:
+        os.remove(old)
+    if not quiet:
+        print(f"saved {len(windows)} windows to {path}")
+    return path
+
+
+def sessions():
+    try:
+        return [f"{DIR}/{f}" for f in os.listdir(DIR) if f.endswith(".json")]
+    except OSError:
+        return []
+
+
+def previous():
+    """newest saved session from an earlier Hyprland run"""
+    mine = f"{DIR}/{instance()}.json"
+    cands = [p for p in sessions() if p != mine]
+    return max(cands, key=os.path.getmtime) if cands else None
+
+
+def summary(windows):
+    counts = {}
+    for w in windows:
+        n = NAMES.get(w["class"], w["class"].split(".")[-1])
+        counts[n] = counts.get(n, 0) + 1
+    return ", ".join(f"{n} ×{c}" if c > 1 else n for n, c in counts.items())
+
+
+def restore(path):
+    data = json.load(open(path))
+    wins = data["windows"]
+    already = {c["address"] for c in hypr("clients")}
+    running = {c.get("class") for c in hypr("clients")}
+
+    # 1. start each app once (one launch per original process)
+    seen = set()
+    for w in wins:
+        if w["pid"] in seen:
+            continue
+        seen.add(w["pid"])
+        if w["class"] != "kitty" and w["class"] in running:
+            continue  # already open: just place its windows
+        rule = {"workspace": f'{w["workspace"]} silent'}
+        if w["floating"]:
+            rule["float"] = True
+        rule_lua = "{ " + ", ".join(f"{k} = {lua_str(v) if isinstance(v, str) else str(v).lower()}"
+                                     for k, v in rule.items()) + " }"
+        dispatch(f"hl.dsp.exec_cmd({lua_str(shlex.join(w['cmd']))}, {rule_lua})")
+
+    # 2. collect the new windows; once an app's windows have all appeared (or it's gone quiet)
+    #    and their titles have settled, pair them with its saved windows by title and place them
+    pending = list(wins)
+    placed = 0
+    seen_new = {}    # address -> {"first": t, "changed": t, "title": str, "client": c}
+    last_new = {}    # class -> time the last new window of that class appeared
+    deadline = time.time() + PLACE_TIMEOUT
+    while pending and time.time() < deadline:
+        time.sleep(0.5)
+        now = time.time()
+        for c in hypr("clients"):
+            a = c["address"]
+            if a in already or not c.get("mapped"):
+                continue
+            if a not in seen_new:
+                seen_new[a] = {"first": now, "changed": now, "title": c.get("title", ""), "client": c}
+                last_new[c.get("class")] = now
+            elif seen_new[a]["title"] != c.get("title", ""):
+                seen_new[a].update(changed=now, title=c.get("title", ""))
+            seen_new[a]["client"] = c
+        for cls in {w["class"] for w in pending}:
+            want = [w for w in pending if w["class"] == cls]
+            got = [n for n in seen_new.values() if n["client"].get("class") == cls and not n.get("done")]
+            if not got:
+                continue
+            complete = len(got) >= len(want) or now - last_new.get(cls, now) >= QUIET
+            settled = all(now - n["changed"] >= SETTLE for n in got)
+            if not (complete and settled) and now < deadline - 1:
+                continue
+            # best pairs first (title similarity), each window and saved entry used once
+            pairs = sorted(((difflib.SequenceMatcher(None, w["title"], n["title"]).ratio(), i, j)
+                            for i, w in enumerate(want) for j, n in enumerate(got)), reverse=True)
+            used_w, used_n = set(), set()
+            for _, i, j in pairs:
+                if i in used_w or j in used_n:
+                    continue
+                used_w.add(i)
+                used_n.add(j)
+                place(got[j]["client"], want[i])
+                got[j]["done"] = True
+                pending.remove(want[i])
+                placed += 1
+
+    # 3. workspaces back onto the monitors they were on
+    connected = {m["name"] for m in hypr("monitors")}
+    current = {w["name"]: w["monitor"] for w in hypr("workspaces")}
+    for ws, mon in data.get("monitors", {}).items():
+        if mon in connected and ws in current and current[ws] != mon:
+            dispatch(f"hl.dsp.workspace.move({{ workspace = {lua_str(ws)}, monitor = {lua_str(mon)} }})")
+
+    # 4. back to the workspaces that were showing (focused monitor's last)
+    for ws in data.get("active", []):
+        dispatch(f"hl.dsp.focus({{ workspace = {lua_str(ws)} }})")
+
+    msg = f"Reopened {placed} of {len(wins)} windows"
+    if pending:
+        msg += f"; not reopened: {summary(pending)}"
+    run("notify-send", "-a", "session", "Session restored", msg)
+
+
+def place(c, w):
+    sel = lua_str(f'address:{c["address"]}')
+    if c["workspace"]["name"] != w["workspace"]:
+        dispatch(f'hl.dsp.window.move({{ workspace = {lua_str(w["workspace"])}, follow = false, window = {sel} }})')
+    if w["floating"] and w.get("size") and w.get("at"):
+        if not c.get("floating"):
+            dispatch(f'hl.dsp.window.float({{ action = "enable", window = {sel} }})')
+        dispatch(f'hl.dsp.window.resize({{ x = {w["size"][0]}, y = {w["size"][1]}, window = {sel} }})')
+        dispatch(f'hl.dsp.window.move({{ x = {w["at"][0]}, y = {w["at"][1]}, window = {sel} }})')
+
+
+def pref_get():
+    try:
+        return open(PREF).read().strip() != "off"
+    except OSError:
+        return True   # default: reopen windows after a restart
+
+
+def pref_set(on):
+    os.makedirs(DIR, exist_ok=True)
+    with open(PREF, "w") as f:
+        f.write("on" if on else "off")
+
+
+def login():
+    """restore automatically only when the restart asked for it (power menu / sys-update)"""
+    try:
+        path = open(MARKER).read().strip()
+        age = time.time() - os.path.getmtime(MARKER)
+        os.remove(MARKER)
+    except OSError:
+        return
+    if age > 86400 or not os.path.exists(path):
+        return
+    time.sleep(1)  # a moment for the bar and portals; apps take longer to start anyway
+    restore(path)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if cmd == "save":
+        path = save()
+        if not path:
+            print("nothing to save")
+        elif "--restore-next" in sys.argv[2:]:
+            with open(MARKER, "w") as f:
+                f.write(path)
+    elif cmd == "autosave":
+        while True:
+            time.sleep(AUTOSAVE_EVERY)
+            save(quiet=True)
+    elif cmd == "login":
+        login()
+    elif cmd == "pref":
+        arg = sys.argv[2] if len(sys.argv) > 2 else "get"
+        if arg in ("on", "off"):
+            pref_set(arg == "on")
+        elif arg == "toggle":
+            pref_set(not pref_get())
+        print("on" if pref_get() else "off")
+    elif cmd == "restore":
+        path = sys.argv[2] if len(sys.argv) > 2 else previous()
+        if not path:
+            run("notify-send", "-a", "session", "No saved session to restore")
+            sys.exit(1)
+        restore(path)
+    elif cmd == "list":
+        mine = f"{DIR}/{instance()}.json"
+        for p in sorted(sessions(), key=os.path.getmtime, reverse=True):
+            d = json.load(open(p))
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(d["time"]))
+            tag = " (this session)" if p == mine else ""
+            print(f"{when}  {len(d['windows'])} windows: {summary(d['windows'])}{tag}\n  {p}")
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

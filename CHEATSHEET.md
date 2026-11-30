@@ -54,6 +54,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 | `SUPER + C` | screenshot a region to the clipboard |
 | `SUPER + SHIFT + B` | re-apply wallpaper |
 | `SUPER + SHIFT + C` | reload Hyprland config |
+| `SUPER + SHIFT + Escape` | reset widgets (if a menu or overlay gets stuck on screen) |
 | volume / mute / mic / brightness / media keys | work as labelled (volume stops at 100%, brightness at 1%) |
 
 ## Power menu
@@ -68,6 +69,7 @@ a click outside it.
 | `E` | log out (press twice) |
 | `R` | reboot (press twice) |
 | `P` | power off (press twice) |
+| `W` | toggle **Reopen windows at next login** |
 
 Clicking works the same way: log out, reboot and power off turn red on the first click and run
 on the second.
@@ -136,6 +138,7 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | stop the screen locking (presentation, download) | `SUPER + A` → **Keep awake** (turn it off after) |
 | save battery / go faster | battery icon → power profile **Saver** / **Perf** (**Auto** to go back) |
 | change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
+| get my windows back after a reboot | restart or log out from the power menu (with **Reopen windows at next login** on) or `sys-update`: they come back on their own. Otherwise `SUPER + A` → restore icon (or `session restore`) |
 | switch monitor layout | `SUPER + P` → pick one (e.g. **Monitor only** with the lid closed) |
 | set up a new monitor layout | `SUPER + P` → **Edit layouts…** (`hyprctl monitors` for names), then **Reload** |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
@@ -157,6 +160,7 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 
 | Symptom | Try |
 |---|---|
+| a menu / dimmed overlay won't go away | `SUPER + SHIFT + Escape` |
 | desktop looks default, keys don't work | `SUPER + Return` (or `SUPER + Q`) for a terminal, then `sys-update check` |
 | Hyprland won't start | `Ctrl + Alt + F2`, log in, `sh ~/.local/state/sys-update/rollback.sh` |
 | machine won't boot | GRUB → *Advanced options* → the other kernel (`linux` / `linux-lts`) |

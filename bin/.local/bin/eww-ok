@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# make sure ONE responsive eww daemon is running. used by the widget scripts before they talk to eww.
+#   eww-ok           start eww if it isn't running; if it's running but not answering (wedged),
+#                    kill it and start a fresh one (instead of hanging, or stacking overlays)
+#   eww-ok --reset   SUPER + SHIFT + Escape: kill every eww daemon, close stuck overlays, reset the
+#                    keyboard submap, and start a fresh daemon
+set -uo pipefail
+
+responsive() { timeout 2 eww ping >/dev/null 2>&1; }
+
+kill_all() {
+  pkill -x eww 2>/dev/null                   # daemons and any hung eww clients
+  for _ in $(seq 20); do pgrep -x eww >/dev/null || break; sleep 0.1; done
+  pkill -9 -x eww 2>/dev/null || true
+}
+
+start() {
+  # through Hyprland, so the daemon gets the session environment (PATH, WAYLAND_DISPLAY, ...)
+  hyprctl dispatch 'hl.dsp.exec_cmd("eww daemon")' >/dev/null 2>&1 || (eww daemon >/dev/null 2>&1 &)
+  for _ in $(seq 50); do responsive && return 0; sleep 0.1; done
+  return 1
+}
+
+if [[ "${1:-}" == "--reset" ]]; then
+  kill_all
+  hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null 2>&1
+  start && notify-send -a widgets "Widgets reset" "eww was restarted"
+  exit 0
+fi
+
+responsive && exit 0
+if pgrep -x eww >/dev/null; then
+  kill_all   # running but not answering: wedged
+fi
+start

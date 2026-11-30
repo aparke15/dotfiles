@@ -82,6 +82,8 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
+| `session` | login, power menu, quick settings | saves open windows every 5 min and before logout/reboot/poweroff; offers to reopen them after login |
+| `eww-ok` | widget scripts, `SUPER + SHIFT + Escape` | makes sure one responsive eww daemon runs (restarts a wedged one); `--reset` clears stuck overlays |
 | `display-menu` | Displays popup (`SUPER + P`) | connected screens and the kanshi layouts that fit them; switch, reload, edit |
 | `sysmon-menu` | waybar CPU/temp + popup | CPU, per-core, memory/zram, temperatures, fan, disks, busiest processes; graphs |
 | `media-menu` | waybar now-playing + popup | any MPRIS player via playerctl: card, controls, seek, player picker |
@@ -205,6 +207,52 @@ get two lock screens. The session also locks before sleep.
   overlay automatically. A new group name gets its own section; add it to `GROUP_ORDER` in
   `keybinds-menu` to control where it goes.
 
+**Window sessions** (`session`): reopen windows as they were after a restart.
+
+- **Saving**: every 5 minutes, and right before log out / reboot / power off from either power
+  menu or `sys-update`. It records:
+  - each window's app, title, workspace, and floating size/position
+  - for kitty, the folder its shell is in
+  - which monitor each workspace is on
+
+  Files go in `~/.local/state/session/`, one per Hyprland run (the last 5 kept), so logging in
+  never overwrites the session you'd want back. An empty session is never saved.
+- **When windows come back on their own**: after a **restart or log out you start**, from the
+  power menu or `sys-update`:
+  - **Power menu**: the **Reopen windows at next login** toggle, which is on by default and
+    remembered (`W` flips it, or run `session pref on|off`).
+  - **`sys-update`**: asks "reopen your windows after the reboot? [Y/n]".
+  - The restart leaves a marker (`~/.local/state/session/restore-next`), and at login
+    `session login` restores automatically, with no prompt.
+  - After a power off, or a crash, nothing reopens by itself. Use the restore icon in the
+    quick settings header, or `session restore`.
+- **Restoring**:
+  1. Starts each app once on its saved workspace, without stealing focus.
+  2. Waits until each app's windows have all appeared and their titles have settled (VS Code
+     shows a generic title until its folder loads), then pairs them to the saved windows by
+     title and moves each to its workspace.
+  3. Puts floating windows back at their size and position.
+  4. Moves each workspace back to the monitor it was on, if that monitor is connected.
+  5. Switches back to the workspaces that were showing.
+- **What comes back**:
+  - VS Code reopens its own windows.
+  - Brave does too, if *Settings → On startup → Continue where you left off* is on.
+  - kitty windows reopen in their folder, but programs that were running inside them don't.
+  - One-off windows (the update terminal, task manager, nmtui, password prompts) are never
+    restored: see `EXCLUDE` in `bin/.local/bin/session`.
+- `session list` shows what's saved.
+
+**Notifications (swaync)** run as swaync's systemd user service. `hyprland.lua` imports the session
+environment into systemd and then starts it, and D-Bus starts that same service on demand. Don't
+launch `swaync` directly as well: two copies race at login and leave a failed `swaync.service`,
+which the health check reports.
+
+**If a widget gets stuck on screen**: `SUPER + SHIFT + Escape` restarts eww and resets the keyboard
+(`eww-ok --reset`). The widget scripts also run `eww-ok` first, which replaces an eww daemon that
+stops answering instead of hanging. When adding widgets: every `:onclick` / `:onchange` that calls
+our scripts must end in `&` (or `(a; b) &`). eww waits for the command, and the scripts call back
+into eww, so a foreground command can deadlock the daemon. That's how the power menu once got stuck.
+
 **PATH**: greetd starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds `~/.local/bin`
 itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.
 
@@ -313,6 +361,10 @@ so a symlink into this repo would point at nothing. After editing one, re-run
   boot, or with the popup's **Restore limit**.
 - **zram** (`systemd/zram-generator.conf`, `sysctl.d/99-vm-zram-parameters.conf`): compressed
   swap in RAM, half of RAM up to 8 GiB. There's no disk swap on this machine.
+- **Keyring unlock** (`pam.d/greetd`): the stock greetd PAM file plus two `optional`
+  `pam_gnome_keyring.so` lines, so logging in unlocks GNOME Keyring's `login` keyring and Brave
+  doesn't ask for your password. Both lines are optional, so a failure there can't block login.
+  This only works if the keyring's password is your login password.
 - **paccache.timer**: trims the pacman package cache weekly, keeping the last 3 versions.
 - **fwupd**: BIOS / Thunderbolt firmware from Lenovo via LVFS. Check with
   `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`. BIOS updates

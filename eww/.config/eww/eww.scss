@@ -18,7 +18,7 @@ $red: #fb4934;
 }
 
 .menu {
-  background-color: rgba(29, 32, 33, 0.95);
+  background-color: $bg;
   border: 1px solid rgba(250, 189, 47, 0.35);
   border-radius: 16px;
   padding: 24px 28px 16px 28px;
@@ -358,3 +358,6 @@ $red: #fb4934;
   &.warm { color: #fe8019; }
   &.hot { color: $red; }
 }
+
+// power menu: "Reopen windows at next login" toggle
+.chip.reopen { margin-top: 14px; padding: 5px 14px; font-size: 12px; }

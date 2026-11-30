@@ -179,7 +179,6 @@ hl.on("hyprland.start", function()
     -- launching swaync directly as well raced it and left a failed swaync.service.
     hl.exec_cmd("sh -c 'dbus-update-activation-environment --systemd --all && systemctl --user start swaync.service'")
     -- portals are required for screenshots/screen-share/file pickers
-    hl.exec_cmd("dbus-update-activation-environment --systemd --all")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("/usr/lib/xdg-desktop-portal -r")
     hl.exec_cmd("/usr/lib/xdg-desktop-portal-hyprland")
@@ -198,6 +197,11 @@ hl.on("hyprland.start", function()
 
     -- after a sys-update reboot: health-check the session and report via notification
     hl.exec_cmd("/home/aaron/.local/bin/sys-update check --auto")
+
+    -- window session: reopen windows if the restart asked for it (power menu / sys-update),
+    -- and save every 5 minutes
+    hl.exec_cmd("/home/aaron/.local/bin/session login")
+    hl.exec_cmd("/home/aaron/.local/bin/session autosave")
 end)
 
 ------------------------------
@@ -269,6 +273,7 @@ bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle"),      "System|P
 bind("SUPER + slash",     exec("~/.local/bin/keybinds-menu toggle"),   "System|Show these keybinds")
 bind("SUPER + SHIFT + B", exec("/home/aaron/.local/bin/wallpaper-apply"), "System|Re-apply wallpaper")
 bind("SUPER + SHIFT + C", exec("hyprctl reload"),                      "System|Reload Hyprland config")
+bind("SUPER + SHIFT + Escape", exec("~/.local/bin/eww-ok --reset"),    "System|Reset widgets (stuck overlay)")
 
 ------------------------------
 -- screenshots (hyprshot)
@@ -302,6 +307,7 @@ hl.define_submap("power", function()
     hl.bind("E",                 exec(pm .. "logout"))   -- E/R/P: press twice to confirm
     hl.bind("R",                 exec(pm .. "reboot"))
     hl.bind("P",                 exec(pm .. "poweroff"))
+    hl.bind("W",                 exec(pm .. "reopen"))   -- toggle "Reopen windows at next login"
     hl.bind("Escape",            exec(pm .. "close"))
     hl.bind("SUPER + SHIFT + P", exec(pm .. "close"))
 end)

@@ -3,6 +3,7 @@
 #   power-menu [toggle]   open on the focused monitor, or close if open (SUPER + SHIFT + P)
 #   power-menu close
 #   power-menu lock|suspend|logout|reboot|poweroff
+#   power-menu reopen      toggle "Reopen windows at next login" (remembered; see ~/.local/bin/session)
 # logout/reboot/poweroff run on the second press; the first only asks to confirm.
 # while open, Hyprland's "power" submap maps L/S/E/R/P and Escape to these (hyprland.lua).
 set -euo pipefail
@@ -12,11 +13,13 @@ WIN=powermenu
 # eww not installed yet: fall back to the wofi menu
 command -v eww >/dev/null || exec "$HOME/.local/bin/wofi-power"
 
-ensure_daemon() {
-  eww ping >/dev/null 2>&1 && return
-  eww daemon
-  for _ in $(seq 50); do eww ping >/dev/null 2>&1 && return; sleep 0.1; done
-}
+# remember open windows (~/.local/bin/session). restart and log out also mark them to reopen at
+# the next login when "Reopen windows at next login" is on; power off just saves.
+SESSION="$HOME/.local/bin/session"
+save_session() { "$SESSION" save "$@" >/dev/null 2>&1 || true; }
+reopen_on() { [[ "$("$SESSION" pref 2>/dev/null)" != off ]]; }
+
+ensure_daemon() { "$HOME/.local/bin/eww-ok" || exit 1; }   # restarts eww if it's wedged
 
 is_open() { eww active-windows 2>/dev/null | grep -q "^$WIN"; }
 
@@ -31,6 +34,7 @@ open_menu() {
   local screen
   screen="$(hyprctl monitors -j | jq '[sort_by(.id)[] | .focused] | index(true) // 0')"
   eww update confirm=""
+  eww update power_reopen="$(reopen_on && echo true || echo false)"
   eww open "$WIN" --screen "${screen:-0}"
   hyprctl dispatch 'hl.dsp.submap("power")' >/dev/null
 }
@@ -47,9 +51,15 @@ case "${1:-toggle}" in
   close)    close_menu ;;
   lock)     close_menu; loginctl lock-session ;;
   suspend)  close_menu; systemctl suspend ;;
-  logout)   confirmed logout   && { close_menu; hyprctl dispatch 'hl.dsp.exit()'; } ;;
-  reboot)   confirmed reboot   && { close_menu; systemctl reboot; } ;;
-  poweroff) confirmed poweroff && { close_menu; systemctl poweroff; } ;;
+  logout)   confirmed logout   && { close_menu
+                                     if reopen_on; then save_session --restore-next; else save_session; fi
+                                     hyprctl dispatch 'hl.dsp.exit()'; } ;;
+  reboot)   confirmed reboot   && { close_menu
+                                     if reopen_on; then save_session --restore-next; else save_session; fi
+                                     systemctl reboot; } ;;
+  reopen)   "$SESSION" pref toggle >/dev/null
+            eww update power_reopen="$(reopen_on && echo true || echo false)" ;;
+  poweroff) confirmed poweroff && { close_menu; save_session; systemctl poweroff; } ;;
   *) echo "usage: power-menu [toggle|close|lock|suspend|logout|reboot|poweroff]" >&2; exit 2 ;;
 esac
 exit 0

@@ -324,6 +324,11 @@ case "${1:-}" in
     fi
     touch "$PENDING"
     if ask "reboot now? (a health check runs automatically after you log back in)"; then
+      # open windows: reopen them automatically after the reboot unless you say no
+      flag="--restore-next"
+      read -r -p "reopen your windows after the reboot? [Y/n] " a
+      [[ "$a" == [nN]* ]] && flag=""
+      "$HOME/.local/bin/session" save $flag >/dev/null 2>&1 || true
       systemctl reboot
     else
       info "reboot when ready; the health check runs at next login, or run: sys-update check"

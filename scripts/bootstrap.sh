@@ -13,12 +13,15 @@ fi
 
 pkgs=(
   # hypr stack
-  hyprland hyprpaper hyprlock hypridle waybar wofi swaync hyprshot
+  hyprland hyprpaper hyprlock hypridle hyprsunset waybar wofi swaync hyprshot
   wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland
-  polkit-gnome pipewire wireplumber pavucontrol
+  polkit-gnome pipewire pipewire-pulse wireplumber pavucontrol   # pipewire-pulse: waybar volume + pactl
   networkmanager nm-connection-editor
   brightnessctl playerctl kitty kanshi jq
   xorg-xwayland
+
+  # used directly by the scripts in bin/ (bar popups, sys-update, power menu)
+  python libnotify libpulse
 
   # theming/fonts
   noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd inter-font

@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Media player card: waybar module + eww popup, for any MPRIS player (Spotify, browsers, mpv...).
+
+  media-menu waybar           stream JSON for the waybar module (hidden when nothing is playing)
+  media-menu refresh          push the card's state to eww (variable "media")
+  media-menu open             keep the position live while the popup is open
+  media-menu play-pause|next|previous|shuffle|loop
+  media-menu seek <seconds>   jump to a position
+  media-menu select <player>  control this player (when several are open)
+
+Artwork: file:// URLs are used directly, http(s) ones are downloaded once to ~/.cache/media-art/.
+"""
+import ctypes
+import hashlib
+import json
+import signal
+import os
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+SELECTED = os.path.join(RUNTIME, "media-player")
+ART_DIR = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/media-art"
+SEP = "\x1f"
+FIELDS = ["playerName", "status", "artist", "title", "album", "mpris:length", "position", "mpris:artUrl"]
+FMT = SEP.join("{{%s}}" % f for f in FIELDS)
+NAMES = {"spotify": "Spotify", "brave": "Brave", "firefox": "Firefox", "chromium": "Chromium",
+         "mpv": "mpv", "vlc": "VLC"}
+
+
+def pc(*args, player=None):
+    cmd = ["playerctl"] + (["-p", player] if player else []) + list(args)
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def players():
+    return [p for p in pc("-l").stdout.split() if p]
+
+
+def label(name):
+    base = name.split(".")[0]
+    return NAMES.get(base, base.capitalize())
+
+
+def current():
+    """the player to show: the one picked in the popup if it's still around, else whichever is
+    playing, else the first one."""
+    ps = players()
+    if not ps:
+        return None, []
+    try:
+        with open(SELECTED) as f:
+            sel = f.read().strip()
+        if sel in ps:
+            return sel, ps
+    except OSError:
+        pass
+    for p in ps:
+        if pc("status", player=p).stdout.strip() == "Playing":
+            return p, ps
+    return ps[0], ps
+
+
+def mmss(sec):
+    sec = max(0, int(sec))
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+def art(url):
+    if not url:
+        return ""
+    if url.startswith("file://"):
+        path = url[7:]
+        return path if os.path.exists(path) else ""
+    if url.startswith(("http://", "https://")):
+        os.makedirs(ART_DIR, exist_ok=True)
+        path = os.path.join(ART_DIR, hashlib.sha1(url.encode()).hexdigest())
+        if not os.path.exists(path):
+            r = subprocess.run(["curl", "-fsSL", "-m", "4", "-o", path + ".part", url], capture_output=True)
+            if r.returncode != 0:
+                return ""
+            os.replace(path + ".part", path)
+        return path
+    return ""
+
+
+def meta(player):
+    out = pc("metadata", "--format", FMT, player=player).stdout.rstrip("\n")
+    vals = (out.split(SEP) + [""] * len(FIELDS))[:len(FIELDS)]
+    return dict(zip(FIELDS, vals))
+
+
+def state():
+    player, ps = current()
+    if not player:
+        return {"active": False, "players": []}
+    m = meta(player)
+    length = int(m["mpris:length"] or 0) / 1e6
+    pos = int(m["position"] or 0) / 1e6
+    shuffle = pc("shuffle", player=player)
+    loop = pc("loop", player=player)
+    return {
+        "active": True, "player": player, "label": label(player),
+        "players": [{"name": p, "label": label(p), "active": p == player} for p in ps],
+        "status": m["status"], "playing": m["status"] == "Playing",
+        "title": m["title"] or "Unknown", "artist": m["artist"], "album": m["album"],
+        "art": art(m["mpris:artUrl"]),
+        "length": round(length), "pos": round(pos), "len_str": mmss(length), "pos_str": mmss(pos),
+        "shuffle": shuffle.stdout.strip() == "On" if shuffle.returncode == 0 else None,
+        "loop": loop.stdout.strip() if loop.returncode == 0 else None,  # None / Track / Playlist
+    }
+
+
+def eww(*assignments):
+    subprocess.run(["eww", "update", *assignments], capture_output=True)
+
+
+def refresh():
+    s = state()
+    eww(f"media={json.dumps(s)}",
+        f"media_pos={json.dumps({'pos': s.get('pos', 0), 'str': s.get('pos_str', '0:00')})}")
+
+
+def popup_open():
+    r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
+    return any(l.startswith("popup-media:") for l in r.stdout.splitlines())
+
+
+def follow_position():
+    """tick the position every second; full refresh when the track or player changes."""
+    last = None
+    while popup_open():
+        player, _ = current()
+        key = (player, pc("metadata", "--format", "{{title}}{{status}}", player=player).stdout) if player else None
+        if key != last:
+            refresh()
+            last = key
+        elif player:
+            out = pc("position", player=player).stdout.strip()
+            try:
+                pos = float(out)
+                eww(f"media_pos={json.dumps({'pos': round(pos), 'str': mmss(pos)})}")
+            except ValueError:
+                pass
+        time.sleep(1)
+
+
+def waybar_line():
+    s = state()
+    if not s["active"]:
+        return {"text": "", "class": "none"}
+    icon = "󰐊" if s["playing"] else "󰏤"  # state, not action: ▶ while playing, ⏸ while paused
+    text = s["title"] + (f" — {s['artist']}" if s["artist"] else "")
+    if len(text) > 42:
+        text = text[:41] + "…"
+    tip = "\n".join(x for x in (s["title"], s["artist"], s["album"], s["label"]) if x)
+    tip += "\n\nclick: player · middle: play/pause · right: next"
+    return {"text": f"{icon} {text}", "class": "playing" if s["playing"] else "paused",
+            "tooltip": tip}
+
+
+def die_with_parent():
+    """runs in the playerctl child: get SIGTERM when media-menu exits (e.g. waybar reload),
+    instead of lingering until the next media event."""
+    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+
+
+def waybar():
+    """print a line now, then again whenever any player changes."""
+    def emit():
+        print(json.dumps(waybar_line()), flush=True)
+    emit()
+    while True:
+        p = subprocess.Popen(["playerctl", "-a", "--follow", "metadata", "--format",
+                              "{{playerName}}{{status}}{{title}}{{artist}}"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             preexec_fn=die_with_parent)
+        for _ in p.stdout:
+            emit()
+        p.wait()
+        time.sleep(2)  # playerctl exited (shouldn't happen): restart it
+
+
+def act(cmd, *args):
+    player, _ = current()
+    if not player:
+        return
+    if cmd in ("shuffle", "loop"):
+        if cmd == "shuffle":
+            pc("shuffle", "Toggle", player=player)
+        else:
+            nxt = {"None": "Playlist", "Playlist": "Track", "Track": "None"}
+            pc("loop", nxt.get(pc("loop", player=player).stdout.strip(), "None"), player=player)
+    elif cmd == "seek":
+        pc("position", str(args[0]), player=player)
+    else:
+        pc(cmd, player=player)
+    time.sleep(0.15)
+    refresh()
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "refresh"), sys.argv[2:]
+    if cmd == "waybar":
+        try:
+            waybar()
+        except (BrokenPipeError, KeyboardInterrupt):  # waybar went away (reload/exit)
+            sys.stderr.close()
+    elif cmd == "refresh":
+        refresh()
+    elif cmd == "open":
+        follow_position()
+    elif cmd in ("play-pause", "next", "previous", "shuffle", "loop"):
+        act(cmd)
+    elif cmd == "seek" and args:
+        act("seek", args[0])
+    elif cmd == "select" and args:
+        with open(SELECTED, "w") as f:
+            f.write(args[0])
+        refresh()
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

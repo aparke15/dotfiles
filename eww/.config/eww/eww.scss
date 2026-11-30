@@ -280,3 +280,39 @@ $red: #fb4934;
   font-weight: bold;
   &:hover { background-color: #fe8019; }
 }
+
+// ---------------------------------------------------------------- media popup
+.art-frame {
+  border-radius: 10px;
+  background-color: $bg1;
+}
+.art-placeholder { font-size: 40px; color: $gray; }
+.media-title { font-size: 15px; font-weight: bold; }
+
+.media-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  font-size: 18px;
+  color: $fg;
+  &:hover { background-color: $bg1; }
+  &.on { color: $yellow; }
+  &.off { color: $bg2; }
+  &.play {
+    min-width: 48px;
+    min-height: 48px;
+    font-size: 24px;
+    background-color: $yellow;
+    color: $bg;
+    &:hover { background-color: #fe8019; }
+  }
+}
+
+.chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background-color: $bg1;
+  color: $gray;
+  font-size: 11px;
+  &.on { background-color: $yellow; color: $bg; font-weight: bold; }
+}

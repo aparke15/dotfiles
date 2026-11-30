@@ -82,6 +82,7 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
+| `media-menu` | waybar now-playing + popup | any MPRIS player via playerctl: card, controls, seek, player picker |
 | `updates-menu` | waybar update status + popup | cached update checks (hourly, in the background), desktop-critical flags, last update and health check |
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
@@ -161,6 +162,15 @@ get two lock screens. The session also locks before sleep.
   - Below the tiles: volume and brightness sliders, and a battery line that opens the battery
     popup.
   - While it's open, the volume, battery and panel data stay live (`<menu> open popup-quick`).
+- **Media** (now playing, left of the bar next to the workspaces; hidden when nothing plays):
+  - works with any MPRIS player (Spotify, browser tabs, mpv, …) through `playerctl`
+  - the card shows artwork, title, artist, album, the player, a seek bar, and shuffle / previous /
+    play-pause / next / repeat (off → all → one). Shuffle and repeat are dimmed for players
+    that don't support them.
+  - when several players are open, chips pick which one the card controls
+  - artwork from `file://` URLs is used directly; web artwork is cached in `~/.cache/media-art/`
+  - the bar module streams `playerctl --follow`, so it updates instantly. Its `playerctl` child
+    exits with it, so waybar reloads don't leave processes behind.
 - **Adding a popup**:
   1. Add a `popup-<name>` window to `eww.yuck`.
   2. Add `<name>` and its width to `POPUPS` / `WIDTH` in `bar-popup`.

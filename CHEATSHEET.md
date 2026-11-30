@@ -77,6 +77,7 @@ Hover any module for details.
 
 | Module | Left click | Right click | Middle click | Scroll |
 |---|---|---|---|---|
+| now playing (left) | player card: artwork, seek, controls, player picker | next track | play / pause | |
 | updates (number) | pending updates, last health check, update button | | | |
 | workspaces | switch | | | previous / next workspace |
 | bell | notification panel | do not disturb | | |

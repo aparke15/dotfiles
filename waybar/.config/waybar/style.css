@@ -44,6 +44,7 @@ window#waybar {
 #tray,
 #custom-swaync,
 #custom-cliphist,
+#custom-media,
 #custom-updates,
 #custom-quick,
 #custom-power {
@@ -68,6 +69,7 @@ window#waybar {
 #network:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
+#custom-media:hover,
 #custom-updates:hover,
 #custom-quick:hover,
 #custom-power:hover {
@@ -111,3 +113,6 @@ tooltip label {
 #custom-updates.critical  { color: #fe8019; }
 #custom-updates.failed,
 #custom-updates.reboot    { color: #fb4934; }
+
+/* now playing: dimmer when paused */
+#custom-media.paused { color: #a89984; }

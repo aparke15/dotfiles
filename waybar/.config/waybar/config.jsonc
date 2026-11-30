@@ -3,7 +3,7 @@
   "position": "top",
   "height": 28,
 
-  "modules-left": ["hyprland/workspaces"],
+  "modules-left": ["hyprland/workspaces", "custom/media"],
   "modules-center": ["hyprland/window"],
   "modules-right": [
     "custom/updates",
@@ -137,6 +137,16 @@
     "tooltip": true,
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
+  },
+
+  // now playing (any MPRIS player; hidden when nothing is). streams updates from playerctl.
+  // click: player card | middle: play/pause | right: next
+  "custom/media": {
+    "exec": "~/.local/bin/media-menu waybar",
+    "return-type": "json",
+    "on-click": "~/.local/bin/bar-popup toggle media",
+    "on-click-middle": "playerctl play-pause",
+    "on-click-right": "playerctl next"
   },
 
   // update status (hidden when there's nothing to say). checks run in the background at most

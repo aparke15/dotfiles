@@ -363,3 +363,56 @@
 
     (button :class "update-btn" :visible {updates.count > 0} :onclick "~/.local/bin/updates-menu run &"
       "Update with sys-update…")))
+
+;; ------------------------------------------------ media player (data from ~/.local/bin/media-menu)
+(defvar media '{"active": false, "players": []}')
+(defvar media_pos '{"pos": 0, "str": "0:00"}')
+
+(defwindow popup-media
+  :geometry (geometry :width "380px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (media-popup))
+
+(defwidget media-btn [icon onclick ?cls ?tip]
+  (button :class "media-btn ${cls}" :tooltip tip :onclick onclick icon))
+
+(defwidget media-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 12
+    (label :class "muted" :visible {!media.active} :halign "start" :text "Nothing playing")
+
+    (box :orientation "v" :space-evenly false :spacing 12 :visible {media.active}
+      (box :space-evenly false :spacing 14
+        (box :class "art-frame" :width 96 :height 96
+          (image :visible {media.art != ""} :path {media.art ?: ""}
+                 :image-width 96 :image-height 96 :preserve-aspect-ratio true)
+          (label :class "art-placeholder" :visible {media.art == ""} :hexpand true :text "󰎆"))
+        (box :orientation "v" :space-evenly false :valign "center" :spacing 2 :hexpand true
+          (label :class "media-title" :halign "start" :limit-width 24 :text {media.title ?: ""})
+          (label :halign "start" :limit-width 28 :text {media.artist ?: ""})
+          (label :class "muted" :halign "start" :limit-width 30 :text {media.album ?: ""})
+          (label :class "muted" :halign "start" :text {media.label ?: ""})))
+
+      (box :orientation "v" :space-evenly false :visible {(media.length ?: 0) > 0}
+        (scale :class "slider" :min 0 :max {(media.length ?: 0) + 1} :value {media_pos.pos}
+               :onchange "~/.local/bin/media-menu seek {}")
+        (box :space-evenly false
+          (label :class "muted" :halign "start" :hexpand true :text {media_pos.str})
+          (label :class "muted" :text {media.len_str ?: ""})))
+
+      (box :class "media-controls" :space-evenly false :halign "center" :spacing 10
+        (media-btn :icon "󰒝" :cls {media.shuffle == true ? "on" : media.shuffle == "null" ? "off" : ""}
+                   :tip "Shuffle" :onclick "~/.local/bin/media-menu shuffle &")
+        (media-btn :icon "󰒮" :tip "Previous" :onclick "~/.local/bin/media-menu previous &")
+        (media-btn :icon {media.playing ? "󰏤" : "󰐊"} :cls "play" :tip "Play / pause"
+                   :onclick "~/.local/bin/media-menu play-pause &")
+        (media-btn :icon "󰒭" :tip "Next" :onclick "~/.local/bin/media-menu next &")
+        (media-btn :icon {media.loop == "Track" ? "󰑘" : "󰑖"}
+                   :cls {media.loop == "Track" || media.loop == "Playlist" ? "on" : media.loop == "null" ? "off" : ""}
+                   :tip "Repeat: off → all → one" :onclick "~/.local/bin/media-menu loop &"))
+
+      (box :class "player-chips" :space-evenly false :spacing 6 :visible {arraylength(media.players) > 1}
+        (for p in {media.players}
+          (button :class "chip ${p.active ? 'on' : ''}" :onclick "~/.local/bin/media-menu select '${p.name}' &"
+            {p.label}))))))

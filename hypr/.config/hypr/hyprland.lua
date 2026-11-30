@@ -170,24 +170,19 @@ hl.window_rule({
 hl.on("hyprland.start", function()
     -- portals are required for screenshots/screen-share/file pickers
     hl.exec_cmd("dbus-update-activation-environment --systemd --all")
-    hl.exec_cmd("systemctl --user import-environment")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("/usr/lib/xdg-desktop-portal -r")
     hl.exec_cmd("/usr/lib/xdg-desktop-portal-hyprland")
     hl.exec_cmd("hyprpaper")
-    hl.exec_cmd([[sh -lc 'echo "[hypr start] $(date +%T)" >> ~/.local/share/hyprstart.log']])
     hl.exec_cmd("hypridle --verbose")
 
-    -- essentials: wallpaper, bar, notifications, applets, clipboard, displays, idle
+    -- essentials: bar, notifications, displays
     hl.exec_cmd("waybar")
     hl.exec_cmd("swaync")
-    hl.exec_cmd("nm-applet")
-    hl.exec_cmd("blueman-applet")
-    hl.exec_cmd("cliphist store")
     hl.exec_cmd("kanshi")
     -- hl.exec_cmd("sh -lc 'sleep 1; /home/aaron/.local/bin/wallpaper-apply'")
 
-    -- clip history stuff
+    -- clipboard history (read by cliphist list)
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
 end)
@@ -196,7 +191,6 @@ end)
 -- convenience variables
 ------------------------------
 local terminal = "kitty"
-local menu     = "wofi --show drun"
 local exec     = hl.dsp.exec_cmd
 
 --                             !!KEYBINDS!!                             --
@@ -223,12 +217,12 @@ hl.bind("SUPER + V", exec("cliphist list | wofi --dmenu | cliphist decode | wl-c
 -- volume / mic / brightness / media keys
 ------------------------------
 -- pipewire via wpctl; brightnessctl for backlight; playerctl for media
-hl.bind("XF86AudioRaiseVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+"))
+hl.bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+")) -- cap at 100%, like waybar
 hl.bind("XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"))
 hl.bind("XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
 hl.bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"))
-hl.bind("XF86MonBrightnessUp",   exec("brightnessctl set +5%"))
-hl.bind("XF86MonBrightnessDown", exec("brightnessctl set 5%-"))
+hl.bind("XF86MonBrightnessUp",   exec("brightnessctl -q set 5%+"))
+hl.bind("XF86MonBrightnessDown", exec("brightnessctl -q -n1 set 5%-")) -- -n1: never fully black
 hl.bind("XF86AudioNext",         exec("playerctl next"))
 hl.bind("XF86AudioPrev",         exec("playerctl previous"))
 hl.bind("XF86AudioPlay",         exec("playerctl play-pause"))

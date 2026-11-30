@@ -25,6 +25,12 @@ hl.env("GTK_THEME", "Gruvbox-Yellow-Dark-Compact-Medium") -- you can switch late
 hl.env("GTK_ICON_THEME", "Gruvbox-Plus-Dark")
 hl.env("XCURSOR_THEME", "phinger-cursors-gruvbox-material")
 hl.env("XCURSOR_SIZE", "24")
+-- greetd starts Hyprland without the shell's PATH, so add ~/.local/bin for binds and
+-- everything Hyprland launches (guarded: hyprctl reload re-runs this file)
+local user_bin = os.getenv("HOME") .. "/.local/bin"
+if not string.find(":" .. os.getenv("PATH") .. ":", ":" .. user_bin .. ":", 1, true) then
+    hl.env("PATH", user_bin .. ":" .. os.getenv("PATH"))
+end
 
 ------------------------------
 -- input devices

@@ -1,0 +1,12 @@
+#%PAM-1.0
+# greetd login. the two pam_gnome_keyring lines unlock the "login" keyring with your login
+# password, so apps that store secrets there (Brave, VS Code) don't ask for it after login.
+# (installed by scripts/system-setup.sh; the rest is the stock greetd file)
+
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+auth       include      system-local-login
+auth       optional     pam_gnome_keyring.so
+account    include      system-local-login
+session    include      system-local-login
+session    optional     pam_gnome_keyring.so auto_start

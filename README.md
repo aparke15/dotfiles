@@ -13,6 +13,29 @@ sudo ./scripts/stow-etc.sh   # stow etc/ into / (greetd config)
 ./scripts/system-setup.sh    # battery care, zram swap, pacman cache cleanup, fwupd (needs sudo)
 ```
 
+## Keybinds
+
+Defined in `hypr/.config/hypr/hyprland.lua`.
+
+| Keys | Action |
+|---|---|
+| `SUPER + Return` / `D` / `E` | terminal (kitty) / app launcher / files (nautilus) |
+| `SUPER + Q` | close window |
+| `SUPER + F` | toggle floating |
+| `SUPER + SHIFT + F` / `SUPER + M` | fullscreen / maximize (keeps the bar) |
+| `SUPER + Space` | toggle split direction |
+| `SUPER + H J K L` (+ `SHIFT`) | focus (move) window left / down / up / right |
+| `SUPER + 1–9` (+ `SHIFT`) | go to (move window to) workspace |
+| `SUPER + `` ` `` (+ `SHIFT`) | show/hide scratchpad (send window to it) |
+| `SUPER + Tab`, 3-finger swipe up/down | workspace overview (Hyprspace) |
+| 3-finger swipe left/right | switch workspace |
+| `SUPER + drag` / `SUPER + right-drag` | move / resize window |
+| `SUPER + S` / `SHIFT + S` / `C` | screenshot region / window to ~/Pictures, region to clipboard |
+| `SUPER + V` | clipboard history |
+| `SUPER + N` / `SHIFT + N` | notification panel / do-not-disturb |
+| `SUPER + Escape` / `SUPER + SHIFT + P` | lock / power menu |
+| `SUPER + SHIFT + B` / `SHIFT + C` | re-apply wallpaper / reload Hyprland |
+
 ## System config (`system/`)
 
 `system/` holds files for `/etc` that `system-setup.sh` **copies** into place rather than

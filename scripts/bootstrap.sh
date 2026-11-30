@@ -92,8 +92,9 @@ fi
 # stow user config
 "$(dirname "$0")/stow.sh"
 
-# swaync is launched from hyprland.lua; the package's own user service would start a second
-# copy that fails on every login
+# swaync runs as its systemd user service: hyprland.lua starts it after importing the session
+# environment, and D-Bus starts the same service on demand. keep it out of graphical-session
+# (it'd start before WAYLAND_DISPLAY is known).
 systemctl --user disable swaync.service 2>/dev/null || true
 
 # battery care, zram swap, pacman cache cleanup, fwupd

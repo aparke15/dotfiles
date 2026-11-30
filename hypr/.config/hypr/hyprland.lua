@@ -174,6 +174,10 @@ hl.window_rule({
 -- autostart services
 ------------------------------
 hl.on("hyprland.start", function()
+    -- give systemd/D-Bus services the session environment (portals need it), THEN start swaync
+    -- as its systemd service. one owner: D-Bus also starts that same service on demand, so
+    -- launching swaync directly as well raced it and left a failed swaync.service.
+    hl.exec_cmd("sh -c 'dbus-update-activation-environment --systemd --all && systemctl --user start swaync.service'")
     -- portals are required for screenshots/screen-share/file pickers
     hl.exec_cmd("dbus-update-activation-environment --systemd --all")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
@@ -184,7 +188,6 @@ hl.on("hyprland.start", function()
 
     -- essentials: bar, notifications, widgets, displays
     hl.exec_cmd("waybar")
-    hl.exec_cmd("swaync")
     hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
     -- hl.exec_cmd("sh -lc 'sleep 1; /home/aaron/.local/bin/wallpaper-apply'")

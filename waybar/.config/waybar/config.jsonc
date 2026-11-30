@@ -122,6 +122,7 @@
   // left: open panel | right: toggle do-not-disturb
   "custom/swaync": {
     "exec": "swaync-client -swb",
+    "restart-interval": 3,   // if swaync isn't up yet at login, try again
     "return-type": "json",
     "escape": true,
     "format": "{icon}",

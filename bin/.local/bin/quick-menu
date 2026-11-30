@@ -100,6 +100,10 @@ def toggle(what):
                 "Install it with: sudo pacman -S hyprsunset")
         elif run("pgrep", "-x", "hyprsunset").returncode == 0:
             run("pkill", "-x", "hyprsunset")
+            for _ in range(20):  # wait for it to exit so the tile doesn't still read "on"
+                if run("pgrep", "-x", "hyprsunset").returncode != 0:
+                    break
+                time.sleep(0.1)
         else:
             bg("hyprsunset", "-t", NIGHT_TEMP)
             time.sleep(0.3)

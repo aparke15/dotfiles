@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-sudo pacman -Syu --noconfirm
+# safe to re-run. the full system upgrade only happens on the first run (a fresh install has
+# nothing to break); after that, updates go through sys-update and its checks.
+MARKER="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/bootstrapped"
+if [[ ! -f "$MARKER" ]]; then
+  sudo pacman -Syu --noconfirm
+else
+  echo "already bootstrapped: skipping the system upgrade (use sys-update for that)."
+  echo "installing any missing packages against the current package database..."
+fi
 
 pkgs=(
   # hypr stack
@@ -69,15 +77,27 @@ aur_pkgs=(
   ttf-firacode-nerd
 )
 
-paru -S --needed --noconfirm "${aur_pkgs[@]}"
+# only install AUR packages that are missing: --needed would also upgrade outdated ones,
+# which is an update that skips sys-update's checks
+missing_aur=()
+for p in "${aur_pkgs[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing_aur+=("$p"); done
+if ((${#missing_aur[@]})); then
+  paru -S --noconfirm "${missing_aur[@]}"
+fi
 
 # stow user config
 "$(dirname "$0")/stow.sh"
+
+# swaync is launched from hyprland.lua; the package's own user service would start a second
+# copy that fails on every login
+systemctl --user disable swaync.service 2>/dev/null || true
 
 # battery care, zram swap, pacman cache cleanup, fwupd
 "$(dirname "$0")/system-setup.sh"
 
 systemctl --user restart xdg-desktop-portal xdg-desktop-portal-hyprland || true
+
+mkdir -p "$(dirname "$MARKER")" && touch "$MARKER"
 
 echo "done. relog for environment.d, select hyprland session."
 echo "greetd: sudo ./scripts/stow-etc.sh && sudo systemctl enable --now greetd"

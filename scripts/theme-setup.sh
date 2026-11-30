@@ -18,21 +18,20 @@ CURSOR_ASSET_URL="${CURSOR_ASSET_URL:-}"
 # where to install
 THEMES_DIR="$HOME/.local/share/themes"
 ICONS_DIR="$HOME/.local/share/icons"
-ENV_DIR="$HOME/.config/environment.d"
-ENV_FILE="$ENV_DIR/10-session.conf"
+# the session env vars for these live in the repo (stowed), not written by this script:
+# editing the stowed file with sed -i would replace its symlink and make stow.sh abort.
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+ENV_FILE="$REPO/environment/.config/environment.d/10-session.conf"
+HYPR_FILE="$REPO/hypr/.config/hypr/hyprland.lua"
 
 # -------- helpers --------
-ensure_line() {
-  local key="$1"
-  local value="$2"
-  mkdir -p "$ENV_DIR"
-  touch "$ENV_FILE"
-  if grep -qE "^${key}=" "$ENV_FILE"; then
-    # replace existing
-    sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE"
-  else
-    printf "%s=%s\n" "$key" "$value" >>"$ENV_FILE"
-  fi
+# warn (don't edit) if the repo's env settings don't match the theme installed here
+check_env() {
+  local key="$1" value="$2"
+  grep -qx "${key}=${value}" "$ENV_FILE" \
+    || echo "warning: set ${key}=${value} in ${ENV_FILE#$REPO/}" >&2
+  grep -qF "hl.env(\"${key}\", \"${value}\")" "$HYPR_FILE" \
+    || echo "warning: set hl.env(\"${key}\", \"${value}\") in ${HYPR_FILE#$REPO/}" >&2
 }
 
 have_theme_dir() {
@@ -111,11 +110,11 @@ gsettings set org.gnome.desktop.interface icon-theme "$ICON_THEME_NAME" || true
 gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR_THEME_NAME" || true
 gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" || true
 
-# env fallbacks (for xwayland + non-gsettings paths)
-ensure_line "GTK_THEME" "$GTK_THEME_NAME"
-ensure_line "GTK_ICON_THEME" "$ICON_THEME_NAME"
-ensure_line "XCURSOR_THEME" "$CURSOR_THEME_NAME"
-ensure_line "XCURSOR_SIZE" "$CURSOR_SIZE"
+# env fallbacks (for xwayland + non-gsettings paths) are committed in the repo; just check them
+check_env "GTK_THEME" "$GTK_THEME_NAME"
+check_env "GTK_ICON_THEME" "$ICON_THEME_NAME"
+check_env "XCURSOR_THEME" "$CURSOR_THEME_NAME"
+check_env "XCURSOR_SIZE" "$CURSOR_SIZE"
 
 echo "theme setup complete:"
 echo "  gtk:    $GTK_THEME_NAME"

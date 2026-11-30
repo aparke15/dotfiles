@@ -18,5 +18,28 @@
     "on-click": "close",
     "on-click-middle": "close",
     "on-click-right": "do-not-disturb"
+  },
+  "widgets": [
+    "inhibitors",
+    "title",
+    "dnd",
+    "backlight",
+    "notifications"
+  ],
+  "widget-config": {
+    "title": {
+      "text": "Notifications",
+      "clear-all-button": true,
+      "button-text": "Clear"
+    },
+    "dnd": {
+      "text": "Do not disturb"
+    },
+    "backlight": {
+      "label": "󰃠 ",
+      "device": "intel_backlight",
+      "subsystem": "backlight",
+      "min": 1
+    }
   }
 }

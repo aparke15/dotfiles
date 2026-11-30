@@ -58,6 +58,37 @@ window#waybar {
   margin: 0 6px;
 }
 
+/* hover feedback so clickable modules feel like buttons */
+#clock:hover,
+#battery:hover,
+#backlight:hover,
+#pulseaudio:hover,
+#network:hover,
+#custom-swaync:hover,
+#custom-cliphist:hover {
+  background: rgba(80, 73, 69, 0.85);
+}
+
+/* state hints */
+#pulseaudio.muted { color: #928374; }
+#network.disconnected { color: #fb4934; }
+#network.linked { color: #fabd2f; }
+#battery.charging,
+#battery.plugged { color: #b8bb26; }
+#custom-swaync.dnd-none,
+#custom-swaync.dnd-notification { color: #928374; }
+
+/* tooltips: match the bar instead of the GTK default */
+tooltip {
+  background: rgba(29, 32, 33, 0.95);
+  border: 1px solid rgba(250, 189, 47, 0.4);
+  border-radius: 8px;
+}
+tooltip label {
+  color: #ebdbb2;
+  padding: 2px 4px;
+}
+
 /* battery hints */
 #battery.warning { color: #fabd2f; }
 #battery.critical { color: #fb4934; }

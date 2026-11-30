@@ -1,30 +1,22 @@
 {
-  "layer": "top",
-  "position": "top",
-  "height": 28,
+  // module definitions only. which modules show, in what order, on which screens, is decided by
+  // ~/.config/waybar/layouts.json; ~/.local/bin/bar-menu builds waybar's real config from both
+  // (the ☰ button on the bar edits it).
 
-  "modules-left": ["hyprland/workspaces", "custom/media"],
-  "modules-center": ["hyprland/window"],
-  "modules-right": [
-    "custom/sysmon",
-    "custom/updates",
-    "custom/swaync",
-    "custom/cliphist",
-    "pulseaudio",
-    "network",
-    "battery",
-    "backlight",
-    "clock",
-    "custom/quick",
-    "custom/power"
-  ],
+  // bar items menu: checkboxes for every bar item, per screen size (can't be hidden itself)
+  "custom/baritems": {
+    "format": "󰍜",
+    "tooltip": true,
+    "tooltip-format": "Bar items: choose what shows on this bar",
+    "on-click": "~/.local/bin/bar-popup toggle bar"
+  },
 
   // scroll on the workspace strip to move between workspaces
   "hyprland/workspaces": {
     "format": "{name}",
     "on-click": "activate",
-    "on-scroll-up": "hyprctl dispatch workspace e-1",
-    "on-scroll-down": "hyprctl dispatch workspace e+1"
+    "on-scroll-up": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e-1\" })'",
+    "on-scroll-down": "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"
   },
 
   "hyprland/window": {

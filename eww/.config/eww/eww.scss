@@ -361,3 +361,8 @@ $red: #fb4934;
 
 // power menu: "Reopen windows at next login" toggle
 .chip.reopen { margin-top: 14px; padding: 5px 14px; font-size: 12px; }
+
+// ---------------------------------------------------------------- bar items popup
+.check-row { padding: 4px 8px; }
+.check-row.fixed { color: $gray; }
+.checkbox { font-size: 16px; color: $gray; &.on { color: $yellow; } }

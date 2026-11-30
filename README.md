@@ -54,7 +54,7 @@ Each can also be run on its own:
 | Package | Configures | Notes |
 |---|---|---|
 | `hypr` | `~/.config/hypr/` | `hyprland.lua` (the live config, Lua format), `hypridle.conf`, `hyprlock.conf`, `hyprpaper.conf` |
-| `waybar` | `~/.config/waybar/` | top bar; every module has hover info and click/scroll actions |
+| `waybar` | `~/.config/waybar/` | top bar: `modules.jsonc` (module definitions), `layouts.json` (which items show on small/large screens), `style.css`. waybar runs a config generated from these by `bar-menu` |
 | `swaync` | `~/.config/swaync/` | notification daemon + panel (with a brightness slider) |
 | `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history |
 | `eww` | `~/.config/eww/` | widgets: the power menu and the bar popups (`eww.yuck` layout, `eww.scss` gruvbox styles) |
@@ -80,6 +80,7 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
+| `bar-menu` | login, kanshi, ☰ on the bar | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the bar items menu |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
 | `session` | login, power menu, quick settings | saves open windows every 5 min and before logout/reboot/poweroff; offers to reopen them after login |
@@ -122,6 +123,26 @@ get two lock screens. The session also locks before sleep.
   `confirm`, which turns the button red.
 - To add more widgets, define windows in `eww/.config/eww/eww.yuck` and open them with
   `eww open <name>`.
+
+**Bar items and screen sizes** (☰ at the left end of the bar):
+
+- The ☰ menu has checkboxes for every bar item, for **Small screens** (logical width under
+  `small_max_width`, 2200 px: the laptop at 1.25×) or **Large screens** (the 2560 monitor).
+  It opens on the size of the screen you clicked, and changes apply immediately.
+- **How it works**: waybar can't hide its built-in modules at runtime, so `bar-menu` generates
+  waybar's real config, `~/.cache/waybar/config.jsonc` (not in the repo), from `layouts.json`
+  and `modules.jsonc`. It gets one bar per screen size: small screens by output name, everything
+  else (`"!eDP-1", "*"`) as large. It then reloads waybar.
+- **When it rebuilds**: at login (`bar-menu start`, which also launches waybar), and whenever
+  kanshi switches layouts (each profile runs `bar-menu apply`), so plugging in a screen gets the
+  right bar.
+- **Editing**:
+  - Item order lives in `layouts.json` → `sections`. Hidden items per size are in `hidden`;
+    the menu edits that file, so your choices are in git.
+  - To add a bar item, define it in `modules.jsonc`, add it to a section in `layouts.json`,
+    and give it a name in `LABELS` in `bin/.local/bin/bar-menu`.
+  - Run `bar-menu apply` after editing by hand.
+- The ☰ item is `fixed` (always shown), so the menu can't hide its own way back.
 
 **Bar popups** (eww): clicking some waybar modules drops down a small menu under them.
 

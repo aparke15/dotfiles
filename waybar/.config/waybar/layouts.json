@@ -1,0 +1,43 @@
+{
+  "_comment": "which bar items show where. edited by the ☰ bar items menu (bar-menu); module definitions are in modules.jsonc. screens narrower than small_max_width logical px use the 'small' list.",
+  "bar": {
+    "layer": "top",
+    "position": "top",
+    "height": 34
+  },
+  "small_max_width": 2200,
+  "sections": {
+    "left": [
+      "custom/baritems",
+      "hyprland/workspaces",
+      "custom/media"
+    ],
+    "center": [
+      "hyprland/window"
+    ],
+    "right": [
+      "custom/sysmon",
+      "custom/updates",
+      "custom/swaync",
+      "custom/cliphist",
+      "pulseaudio",
+      "network",
+      "battery",
+      "backlight",
+      "clock",
+      "custom/quick",
+      "custom/power"
+    ]
+  },
+  "fixed": [
+    "custom/baritems"
+  ],
+  "hidden": {
+    "small": [
+      "custom/cliphist",
+      "backlight",
+      "custom/quick"
+    ],
+    "large": []
+  }
+}

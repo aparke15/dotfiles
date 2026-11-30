@@ -186,7 +186,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hypridle --verbose")
 
     -- essentials: bar, notifications, widgets, displays
-    hl.exec_cmd("waybar")
+    hl.exec_cmd("/home/aaron/.local/bin/bar-menu start")   -- waybar, with the config built from layouts.json
     hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
     -- hl.exec_cmd("sh -lc 'sleep 1; /home/aaron/.local/bin/wallpaper-apply'")

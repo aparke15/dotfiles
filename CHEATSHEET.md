@@ -80,6 +80,7 @@ Hover any module for details.
 
 | Module | Left click | Right click | Middle click | Scroll |
 |---|---|---|---|---|
+| ☰ (far left) | bar items: choose what shows, for small or large screens | | | |
 | now playing (left) | player card: artwork, seek, controls, player picker | next track | play / pause | |
 | CPU % · temp | system monitor: graphs, temps, fan, disks, busiest processes | | | |
 | updates (number) | pending updates, last health check, update button | | | |
@@ -142,7 +143,8 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | switch monitor layout | `SUPER + P` → pick one (e.g. **Monitor only** with the lid closed) |
 | set up a new monitor layout | `SUPER + P` → **Edit layouts…** (`hyprctl monitors` for names), then **Reload** |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
-| reload the bar / notifications | `pkill -SIGUSR2 waybar` / `swaync-client -R && swaync-client -rs` |
+| reload the bar / notifications | `bar-menu apply` (or `pkill -SIGUSR2 waybar`) / `swaync-client -R && swaync-client -rs` |
+| hide or show bar items | ☰ at the left of the bar → tick or untick (separately for small and large screens) |
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 

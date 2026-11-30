@@ -3,6 +3,15 @@
   font-size: 12pt;
 }
 
+/* clickable modules are GTK buttons: drop the theme's button padding/height so the capsules
+   below control the size */
+button {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+}
+
 window#waybar {
   background: rgba(29, 32, 33, 0.78);
   color: #ebdbb2;
@@ -15,7 +24,7 @@ window#waybar {
 }
 #workspaces button {
   padding: 0 6px;
-  margin: 0 2px;
+  margin: 4px 2px;
   color: #a89984;
   background: transparent;
   border-radius: 6px;
@@ -44,13 +53,14 @@ window#waybar {
 #tray,
 #custom-swaync,
 #custom-cliphist,
+#custom-baritems,
 #custom-sysmon,
 #custom-media,
 #custom-updates,
 #custom-quick,
 #custom-power {
   padding: 0 16px 0px 8px;
-  margin: 0 3px;
+  margin: 4px 3px;            /* capsules (and their hover) sit inside the 34px bar */
   background: rgba(46, 46, 46, 0.6);
   border-radius: 8px;
   color: #ebdbb2;
@@ -70,6 +80,7 @@ window#waybar {
 #network:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
+#custom-baritems:hover,
 #custom-sysmon:hover,
 #custom-media:hover,
 #custom-updates:hover,

@@ -3,26 +3,32 @@
 # (SUPER + P, quick settings → Displays, or: kanshictl switch <profile>).
 # output names come from `hyprctl monitors`. after editing: kanshictl reload
 # the "# label:" comments are the names shown in the Displays popup (display-menu).
+# each profile ends with `exec bar-menu apply`: it rebuilds waybar for the new screens (small and
+# large screens can show different bar items).
 
 # label: Laptop
 profile undocked {
   output eDP-1 mode 2560x1440@60 scale 1.25
+  exec /home/aaron/.local/bin/bar-menu apply
 }
 
 # label: Both screens
 profile office {
   output DP-5 mode 2560x1440@60 scale 1 position 2048,0
   output eDP-1 mode 2560x1440@60 scale 1.25 position 0,0
+  exec /home/aaron/.local/bin/bar-menu apply
 }
 
 # label: Monitor only
 profile office-external {
   output DP-5 mode 2560x1440@60 scale 1 position 0,0
   output eDP-1 disable
+  exec /home/aaron/.local/bin/bar-menu apply
 }
 
 # label: Laptop only
 profile office-laptop {
   output eDP-1 mode 2560x1440@60 scale 1.25 position 0,0
   output DP-5 disable
+  exec /home/aaron/.local/bin/bar-menu apply
 }

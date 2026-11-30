@@ -251,3 +251,32 @@ $red: #fb4934;
   border-radius: 6px;
   padding: 3px 8px;
 }
+
+// ---------------------------------------------------------------- updates popup
+.health {
+  font-weight: bold;
+  &.ok { color: #b8bb26; }
+  &.warn, &.pending { color: $yellow; }
+  &.fail { color: $red; }
+  &.none { color: $gray; }
+}
+
+.crit-note { color: $yellow; font-size: 11px; }
+
+.pkg {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  .ver { color: $gray; font-size: 11px; }
+  .tag { color: $gray; font-size: 10px; }
+  &.critical { color: $yellow; background-color: rgba(250, 189, 47, 0.08); }
+}
+
+.update-btn {
+  padding: 8px;
+  border-radius: 10px;
+  background-color: $yellow;
+  color: $bg;
+  font-weight: bold;
+  &:hover { background-color: #fe8019; }
+}

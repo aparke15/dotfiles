@@ -6,6 +6,7 @@
 #   sys-update check    post-boot health check of the running session
 #   sys-update check --auto   same, but only if an update is pending a check; reports via notification
 #                             (run from hyprland.lua at login)
+#   sys-update watchlist      print the desktop-critical packages (used by updates-menu)
 #
 # logs: ~/.local/state/sys-update/   (version snapshots, full logs, rollback commands)
 set -uo pipefail
@@ -264,6 +265,13 @@ post_check() {
   info "$jerr error-level journal lines this boot (journalctl -b -p err)"
 }
 
+# results for the waybar update widget (updates-menu): last-check.json, last-verify.json, ...
+record() {
+  printf '{"kind": "%s", "time": %s, "fails": %d, "warns": %d, "log": "%s"}\n' \
+    "$1" "$(date +%s)" "$FAILS" "$WARNS" "$LOG" > "$STATE/last-$1.json"
+  "$HOME/.local/bin/updates-menu" changed >/dev/null 2>&1 || true
+}
+
 summary() {
   say ""
   if (( FAILS )); then say "${R}${B}$FAILS problem(s)${N}, $WARNS warning(s). full log: $LOG"
@@ -278,6 +286,7 @@ case "${1:-}" in
       [[ -f "$PENDING" ]] || exit 0
       sleep 15   # let the session finish starting
       post_check > /dev/null
+      record check
       if (( FAILS )); then
         rollback_hint > /dev/null
         notify-send -u critical "sys-update: $FAILS problem(s) after update" \
@@ -288,19 +297,24 @@ case "${1:-}" in
       fi
       rm -f "$PENDING"
     else
-      post_check; (( FAILS )) && rollback_hint; summary; rm -f "$PENDING"
+      post_check; record check; (( FAILS )) && rollback_hint; summary; rm -f "$PENDING"
     fi
     exit $(( FAILS > 0 ))
     ;;
   verify)
-    verify; summary; exit $(( FAILS > 0 ))
+    verify; record verify; summary; exit $(( FAILS > 0 ))
+    ;;
+  watchlist)
+    printf '%s\n' "${WATCH[@]}"
     ;;
   ""|update)
     preflight
     ask "update now?" || exit 0
     do_update
+    record update
     verify
     check_grub
+    record verify
     summary
     if (( FAILS )); then
       say ""
@@ -316,7 +330,7 @@ case "${1:-}" in
     fi
     ;;
   -h|--help|help)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "unknown command: $1 (try: sys-update help)" >&2; exit 2

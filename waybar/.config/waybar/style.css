@@ -44,6 +44,7 @@ window#waybar {
 #tray,
 #custom-swaync,
 #custom-cliphist,
+#custom-updates,
 #custom-quick,
 #custom-power {
   padding: 0 16px 0px 8px;
@@ -67,6 +68,7 @@ window#waybar {
 #network:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
+#custom-updates:hover,
 #custom-quick:hover,
 #custom-power:hover {
   background: rgba(80, 73, 69, 0.85);
@@ -103,3 +105,9 @@ tooltip label {
   background: transparent;
 }
 #custom-power { color: #fb4934; }
+
+/* update status: yellow = updates, orange = desktop-critical ones, red = health check failed */
+#custom-updates.available { color: #fabd2f; }
+#custom-updates.critical  { color: #fe8019; }
+#custom-updates.failed,
+#custom-updates.reboot    { color: #fb4934; }

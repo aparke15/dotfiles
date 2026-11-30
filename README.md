@@ -82,6 +82,7 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
+| `updates-menu` | waybar update status + popup | cached update checks (hourly, in the background), desktop-critical flags, last update and health check |
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
@@ -237,11 +238,26 @@ The health check (`sys-update check`, runnable any time) confirms:
 - Network and audio work.
 - The battery charge limits and zram swap are active.
 
+**In the bar**: an update icon with a number appears when updates are waiting.
+
+- **Colours**: yellow means updates are available. Orange means some are desktop-critical
+  (`sys-update watchlist`). Red means the last health check failed, or a reboot is needed to
+  finish an update. The icon is hidden when there's nothing to report.
+- **Clicking it** shows:
+  - when you last updated (from `/var/log/pacman.log`)
+  - the last health check result, with a **Run** button
+  - every pending package, critical ones first
+  - **Update with sys-update…**, which opens it in a terminal
+- **How it checks**: `checkupdates` + `paru -Qua`, at most hourly, in the background, cached in
+  `~/.cache/updates-menu.json`. `sys-update` saves each run's result (`last-check.json`, etc.) and
+  tells the widget to recheck.
+
 | Command | Does |
 |---|---|
 | `sys-update` | the full flow above |
 | `sys-update verify` | only the pre-reboot checks (e.g. after editing `hyprland.lua`) |
 | `sys-update check` | only the session health check |
+| `sys-update watchlist` | the desktop-critical packages it flags |
 
 Logs, version snapshots and the rollback command live in `~/.local/state/sys-update/`.
 

@@ -77,6 +77,7 @@ Hover any module for details.
 
 | Module | Left click | Right click | Middle click | Scroll |
 |---|---|---|---|---|
+| updates (number) | pending updates, last health check, update button | | | |
 | workspaces | switch | | | previous / next workspace |
 | bell | notification panel | do not disturb | | |
 | clipboard | pick from history | delete one entry | **wipe history** | |
@@ -123,7 +124,7 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 
 | Want to | Do |
 |---|---|
-| update the system | `sys-update` (never plain `paru -Syu`) |
+| update the system | click the update number in the bar → **Update with sys-update…**, or run `sys-update` (never plain `paru -Syu`) |
 | check everything's healthy | `sys-update check` |
 | check config after editing `hyprland.lua` | `sys-update verify` |
 | connect to wifi | click the wifi icon and pick a network (or run `nmtui`) |

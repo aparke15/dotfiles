@@ -311,3 +311,55 @@
                       (box :space-evenly false :spacing 12
                         (label :class "kbd" :width 190 :xalign 0 :text {r.keys})
                         (label :class "kb-label" :halign "start" :text {r.label})))))))))))))
+
+;; ------------------------------------------------ updates (data from ~/.local/bin/updates-menu)
+(defvar updates '{"count": 0, "critical": 0, "packages": [], "checked": "", "error": "", "last_update": "", "health": {"state": "none", "text": "", "ago": ""}, "reboot": false}')
+(defvar updates_checking false)
+
+(defwindow popup-updates
+  :geometry (geometry :width "380px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (updates-popup))
+
+(defwidget updates-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (box :class "popup-header" :space-evenly false :spacing 8
+      (label :class "popup-title" :halign "start" :hexpand true :text "Updates")
+      (button :class "icon-btn" :tooltip "Check now" :onclick "~/.local/bin/updates-menu check &"
+        (label :text {updates_checking ? "󰑓" : "󰑐"})))
+
+    (label :class "status" :visible {updates.reboot} :halign "start"
+           :text "Reboot to finish the last update")
+
+    ;; summary: last update + health check
+    (box :class "current" :orientation "v" :space-evenly false :spacing 6
+      (box :space-evenly false
+        (label :class "muted" :halign "start" :hexpand true :text "Last update")
+        (label :text {updates.last_update}))
+      (box :space-evenly false :spacing 8
+        (label :class "muted" :halign "start" :hexpand true :text "Health check")
+        (label :class "health ${updates.health.state}"
+               :text {updates.health.ago == "" ? updates.health.text : "${updates.health.text} · ${updates.health.ago}"})
+        (button :class "text-btn" :tooltip "Run sys-update check in a terminal"
+                :onclick "~/.local/bin/updates-menu health &" "Run")))
+
+    ;; pending packages
+    (box :space-evenly false
+      (label :class "section" :halign "start" :hexpand true
+             :text {updates.count == 0 ? "UP TO DATE" : "${updates.count} AVAILABLE"})
+      (label :class "muted" :text {updates_checking ? "checking…" : "checked ${updates.checked}"}))
+    (label :class "status" :visible {updates.error != ""} :halign "start" :limit-width 44 :text {updates.error})
+    (label :class "crit-note" :visible {updates.critical > 0} :halign "start"
+           :text "${updates.critical} desktop-critical · verified before you reboot")
+    (scroll :vscroll true :hscroll false :height 240 :visible {updates.count > 0}
+      (box :orientation "v" :space-evenly false :spacing 2
+        (for p in {updates.packages}
+          (box :class "pkg ${p.critical ? 'critical' : ''}" :space-evenly false :spacing 8
+            (label :halign "start" :hexpand true :limit-width 22 :text {p.name})
+            (label :class "tag" :visible {p.source == "aur"} :text "AUR")
+            (label :class "ver" :limit-width 22 :text {p.new})))))
+
+    (button :class "update-btn" :visible {updates.count > 0} :onclick "~/.local/bin/updates-menu run &"
+      "Update with sys-update…")))

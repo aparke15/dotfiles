@@ -6,6 +6,7 @@
   "modules-left": ["hyprland/workspaces"],
   "modules-center": ["hyprland/window"],
   "modules-right": [
+    "custom/updates",
     "custom/swaync",
     "custom/cliphist",
     "pulseaudio",
@@ -136,6 +137,16 @@
     "tooltip": true,
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
+  },
+
+  // update status (hidden when there's nothing to say). checks run in the background at most
+  // hourly; updates-menu sends RTMIN+8 when the count changes. click: details + update button
+  "custom/updates": {
+    "exec": "~/.local/bin/updates-menu waybar",
+    "return-type": "json",
+    "interval": 300,
+    "signal": 8,
+    "on-click": "~/.local/bin/bar-popup toggle updates"
   },
 
   // quick settings panel (eww; also SUPER + A)

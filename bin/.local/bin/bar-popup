@@ -9,8 +9,8 @@
 # background for anything slow (like a wifi rescan).
 set -euo pipefail
 
-POPUPS=(wifi audio battery quick)   # every popup window, for close/exclusivity
-declare -A WIDTH=([wifi]=360 [audio]=360 [battery]=360 [quick]=400)   # px, must match eww.yuck
+POPUPS=(wifi audio battery quick updates)   # every popup window, for close/exclusivity
+declare -A WIDTH=([wifi]=360 [audio]=360 [battery]=360 [quick]=400 [updates]=380)   # px, must match eww.yuck
 RIGHT=(quick)                       # popups pinned to the right edge instead of under the cursor
 GAP=6                               # space between the bar and the popup
 

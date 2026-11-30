@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Update status: waybar module + eww popup (bar-popup updates).
+
+  updates-menu waybar     JSON for the waybar module (reads the cache; checks in the background
+                          when it's over an hour old)
+  updates-menu check      look for updates now (checkupdates + paru -Qua), then refresh everything
+  updates-menu refresh    push popup state to eww (variable "updates")
+  updates-menu open       recheck in the background if the last check is over 10 minutes old
+  updates-menu changed    something changed (sys-update ran): recheck in the background
+  updates-menu run        open a terminal running sys-update
+  updates-menu health     open a terminal running sys-update check
+
+Desktop-critical packages come from `sys-update watchlist`. Health results come from the JSON
+files sys-update writes to ~/.local/state/sys-update/.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+BIN = f"{HOME}/.local/bin"
+CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/updates-menu.json"
+STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/sys-update"
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "updates-menu.lock")
+MAX_AGE = 3600       # waybar triggers a background check after this long
+OPEN_AGE = 600       # opening the popup rechecks after this long
+WAYBAR_SIGNAL = 8    # "signal" of custom/updates in the waybar config
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def bg(*args):
+    subprocess.Popen([f"{BIN}/updates-menu", *args], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def ago(ts):
+    if not ts:
+        return "never"
+    s = int(time.time() - ts)
+    if s < 90:
+        return "just now"
+    for unit, n in (("day", 86400), ("hour", 3600), ("min", 60)):
+        if s >= n:
+            v = s // n
+            return f"{v} {unit}{'s' if v > 1 and unit != 'min' else ''} ago"
+    return "just now"
+
+
+def load(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def watchlist():
+    return set(run(f"{BIN}/sys-update", "watchlist").stdout.split())
+
+
+def parse(lines, watch, source):
+    out = []
+    for line in lines.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[2] == "->":
+            out.append({"name": parts[0], "old": parts[1], "new": parts[3],
+                        "critical": parts[0] in watch, "source": source})
+    return out
+
+
+def check():
+    """the slow part: ask the mirrors and the AUR. one at a time (lock)."""
+    lock = open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return  # a check is already running
+    run("eww", "update", "updates_checking=true")
+    watch = watchlist()
+    cu = run("checkupdates")               # exit 0 = updates, 2 = none, 1 = error
+    aur = run("paru", "-Qua")             # exit 1 when there's nothing
+    pkgs = parse(cu.stdout, watch, "repo") + parse(aur.stdout, watch, "aur")
+    error = cu.stderr.strip().splitlines()[-1] if cu.returncode == 1 and cu.stderr.strip() else ""
+    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+    with open(CACHE, "w") as f:
+        json.dump({"time": time.time(), "packages": pkgs, "error": error}, f)
+    run("eww", "update", "updates_checking=false")
+    refresh()
+    run("pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "-x", "waybar")
+
+
+def last_upgrade():
+    """when pacman last did a full upgrade (sys-update or by hand)."""
+    try:
+        with open("/var/log/pacman.log", errors="replace") as f:
+            lines = [l for l in f if "starting full system upgrade" in l]
+        stamp = lines[-1].split("]")[0].lstrip("[")
+        return time.mktime(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
+def health():
+    if os.path.exists(f"{STATE}/pending-check"):
+        return {"state": "pending", "text": "Runs at next login", "ago": ""}
+    c = load(f"{STATE}/last-check.json")
+    if not c:
+        return {"state": "none", "text": "Never run", "ago": ""}
+    if c["fails"]:
+        return {"state": "fail", "text": f"{c['fails']} problem{'s' if c['fails'] > 1 else ''}", "ago": ago(c["time"])}
+    if c["warns"]:
+        return {"state": "warn", "text": f"OK, {c['warns']} warning{'s' if c['warns'] > 1 else ''}", "ago": ago(c["time"])}
+    return {"state": "ok", "text": "All good", "ago": ago(c["time"])}
+
+
+def reboot_needed():
+    return not os.path.isdir(f"/usr/lib/modules/{os.uname().release}")
+
+
+def state():
+    c = load(CACHE, {"time": 0, "packages": [], "error": ""})
+    pkgs = sorted(c["packages"], key=lambda p: (not p["critical"], p["name"]))
+    return {
+        "count": len(pkgs), "critical": sum(p["critical"] for p in pkgs),
+        "packages": pkgs, "checked": ago(c["time"]), "checked_at": c["time"], "error": c.get("error", ""),
+        "last_update": ago(last_upgrade()), "health": health(), "reboot": reboot_needed(),
+    }
+
+
+def refresh():
+    run("eww", "update", f"updates={json.dumps(state())}")
+
+
+def waybar():
+    s = state()
+    if time.time() - s["checked_at"] > MAX_AGE:
+        bg("check")
+    h = s["health"]["state"]
+    lines = []
+    if s["reboot"]:
+        text, cls = "󰜉", "reboot"
+        lines.append("Reboot to finish the last update")
+    elif h == "fail":
+        text, cls = "󰚰 !", "failed"
+        lines.append(f"Last health check: {s['health']['text']}")
+    elif s["count"]:
+        text = f"󰚰 {s['count']}"
+        cls = "critical" if s["critical"] else "available"
+    else:
+        text, cls = "", "none"  # nothing to say: waybar hides the module
+    if s["count"]:
+        lines.append(f"{s['count']} update{'s' if s['count'] > 1 else ''}"
+                     + (f", {s['critical']} desktop-critical" if s["critical"] else ""))
+    lines.append(f"checked {s['checked']} · last update {s['last_update']}")
+    lines.append("click for details")
+    print(json.dumps({"text": text, "class": cls, "tooltip": "\n".join(lines)}))
+
+
+def terminal(cmd):
+    subprocess.run([f"{BIN}/bar-popup", "close"], capture_output=True)
+    subprocess.Popen(["kitty", "--class", "sys-update", "-e", "bash", "-c",
+                      f'{cmd}; echo; read -rp "Press Enter to close…"'],
+                     start_new_session=True)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "refresh"
+    if cmd == "waybar":
+        waybar()
+    elif cmd == "check":
+        check()
+    elif cmd == "refresh":
+        refresh()
+    elif cmd == "open":
+        if time.time() - load(CACHE, {"time": 0})["time"] > OPEN_AGE:
+            check()
+    elif cmd == "changed":
+        bg("check")
+    elif cmd == "run":
+        terminal(f"{BIN}/sys-update")
+    elif cmd == "health":
+        terminal(f"{BIN}/sys-update check")
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

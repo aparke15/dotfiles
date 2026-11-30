@@ -416,3 +416,74 @@
         (for p in {media.players}
           (button :class "chip ${p.active ? 'on' : ''}" :onclick "~/.local/bin/media-menu select '${p.name}' &"
             {p.label}))))))
+
+;; ------------------------------------------------ system monitor (data from ~/.local/bin/sysmon-menu)
+(defvar sys '{"cpu": 0, "cores": [], "freq": 0, "load": "", "temp": 0, "core_temps": [], "ssd_temp": 0, "fan": {"rpm": 0, "level": ""}, "mem": {"used": 0, "total": 0, "pct": 0, "swap_used": 0, "swap_total": 0}, "disks": [], "procs": [], "uptime": "", "level": ""}')
+
+(defwindow popup-sysmon
+  :geometry (geometry :width "380px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (sysmon-popup))
+
+(defwidget sysmon-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 12
+    (box :space-evenly false
+      (label :class "popup-title" :halign "start" :hexpand true :text "System")
+      (label :class "muted" :text "up ${sys.uptime}"))
+
+    ;; CPU: number, per-core bars, graph
+    (box :class "sm-card" :orientation "v" :space-evenly false :spacing 6
+      (box :space-evenly false :spacing 10
+        (label :class "sm-big ${sys.level}" :text "${sys.cpu}%")
+        (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+          (label :halign "start" :text "CPU · ${sys.freq} GHz")
+          (label :class "muted" :halign "start" :text "load ${sys.load}"))
+        (box :class "cores" :space-evenly true :spacing 3 :valign "center" :height 28
+          (for c in {sys.cores}
+            (progress :class "core" :orientation "v" :flipped true :value c :vexpand true))))
+      (graph :class "graph cpu-graph" :value {sys.cpu} :time-range "60s" :min 0 :max 100
+             :dynamic false :thickness 2 :height 36 :hexpand true :line-style "round"))
+
+    ;; memory
+    (box :class "sm-card" :orientation "v" :space-evenly false :spacing 6
+      (box :space-evenly false :spacing 10
+        (label :class "sm-big" :text "${sys.mem.pct}%")
+        (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+          (label :halign "start" :text "Memory · ${sys.mem.used} of ${sys.mem.total} GB")
+          (label :class "muted" :halign "start"
+                 :text "swap (zram) ${sys.mem.swap_used} of ${sys.mem.swap_total} GB")))
+      (graph :class "graph mem-graph" :value {sys.mem.pct} :time-range "60s" :min 0 :max 100
+             :dynamic false :thickness 2 :height 36 :hexpand true :line-style "round"))
+
+    ;; temperatures + fan
+    (box :class "sm-stats" :space-evenly true
+      (box :orientation "v" :space-evenly false
+        (label :class "sm-stat ${sys.level}" :text "${sys.temp}°C")
+        (label :class "muted" :text "CPU"))
+      (box :orientation "v" :space-evenly false
+        (label :class "sm-stat" :text "${sys.ssd_temp}°C")
+        (label :class "muted" :text "SSD"))
+      (box :orientation "v" :space-evenly false
+        (label :class "sm-stat" :text {sys.fan.rpm == 0 ? "off" : "${sys.fan.rpm}"})
+        (label :class "muted" :text {sys.fan.rpm == 0 ? "fan (${sys.fan.level})" : "fan rpm"})))
+
+    ;; disks
+    (box :orientation "v" :space-evenly false :spacing 6
+      (for d in {sys.disks}
+        (box :orientation "v" :space-evenly false :spacing 3
+          (box :space-evenly false
+            (label :halign "start" :hexpand true :text {d.name})
+            (label :class "muted" :text {d.text}))
+          (progress :class "bar ${d.pct >= 90 ? 'low' : ''}" :value {d.pct} :orientation "h"))))
+
+    ;; busiest processes right now (% of one core, like top)
+    (box :orientation "v" :space-evenly false :spacing 2 :visible {arraylength(sys.procs) > 0}
+      (label :class "section" :halign "start" :text "BUSIEST NOW")
+      (for p in {sys.procs}
+        (box :class "pkg" :space-evenly false
+          (label :halign "start" :hexpand true :limit-width 28 :text {p.name})
+          (label :class "ver" :text "${p.cpu}%"))))
+
+    (button :class "footer-btn" :onclick "~/.local/bin/sysmon-menu top &" "Open task manager…")))

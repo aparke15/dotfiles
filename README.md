@@ -82,6 +82,7 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
+| `sysmon-menu` | waybar CPU/temp + popup | CPU, per-core, memory/zram, temperatures, fan, disks, busiest processes; graphs |
 | `media-menu` | waybar now-playing + popup | any MPRIS player via playerctl: card, controls, seek, player picker |
 | `updates-menu` | waybar update status + popup | cached update checks (hourly, in the background), desktop-critical flags, last update and health check |
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
@@ -171,6 +172,18 @@ get two lock screens. The session also locks before sleep.
   - artwork from `file://` URLs is used directly; web artwork is cached in `~/.cache/media-art/`
   - the bar module streams `playerctl --follow`, so it updates instantly. Its `playerctl` child
     exits with it, so waybar reloads don't leave processes behind.
+- **System monitor** (`CPU% temp°` at the left of the bar's right side, updated every 3 s):
+  - the module turns yellow when the CPU is busy (80%+) or warm (75°C+), and red when hot (88°C+).
+    The thresholds are at the top of `sysmon-menu`.
+  - the popup shows:
+    - CPU % with per-core bars, frequency, load, and a 60-second graph
+    - memory and zram swap, with a graph
+    - CPU and SSD temperatures, and the fan (rpm, or "off (auto)")
+    - `/` and `/home` usage (same maths as `df`)
+    - the five busiest processes right now (% of one core, like `top`)
+    - **Open task manager…** (`btop` if installed, else `top`)
+  - everything is read from `/proc` and `/sys`. Sensors are found by hwmon name (`coretemp`,
+    `nvme`, `thinkpad`), because the `hwmonN` numbers can change between boots.
 - **Adding a popup**:
   1. Add a `popup-<name>` window to `eww.yuck`.
   2. Add `<name>` and its width to `POPUPS` / `WIDTH` in `bar-popup`.

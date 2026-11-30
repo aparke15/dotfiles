@@ -6,6 +6,7 @@
   "modules-left": ["hyprland/workspaces", "custom/media"],
   "modules-center": ["hyprland/window"],
   "modules-right": [
+    "custom/sysmon",
     "custom/updates",
     "custom/swaync",
     "custom/cliphist",
@@ -137,6 +138,13 @@
     "tooltip": true,
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
+  },
+
+  // CPU % and temperature (streams every 3 s; yellow when busy/warm, red when hot). click: details
+  "custom/sysmon": {
+    "exec": "~/.local/bin/sysmon-menu waybar",
+    "return-type": "json",
+    "on-click": "~/.local/bin/bar-popup toggle sysmon"
   },
 
   // now playing (any MPRIS player; hidden when nothing is). streams updates from playerctl.

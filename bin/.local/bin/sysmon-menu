@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""System monitor: waybar module + eww popup (bar-popup sysmon).
+
+  sysmon-menu waybar     stream JSON for the waybar module (CPU % and temperature, every 3 s)
+  sysmon-menu refresh    push one sample to eww (variable "sys")
+  sysmon-menu open       keep sampling every 2 s while the popup is open (feeds the graphs)
+  sysmon-menu top        open a terminal with btop (or top)
+
+Reads /proc and /sys directly (no extra tools). Sensors are found by hwmon name, since the
+hwmonN numbers can change between boots: coretemp (CPU), nvme (SSD), thinkpad (fan).
+"""
+import ctypes
+import glob
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+WARM, HOT = 75, 88          # °C thresholds for the bar colour
+BUSY = 80                   # CPU % that also counts as "warm"
+TICK = os.sysconf("SC_CLK_TCK")
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def hwmon(name):
+    for h in glob.glob("/sys/class/hwmon/hwmon*"):
+        if read(f"{h}/name") == name:
+            return h
+    return None
+
+
+def temps():
+    out = {"cpu": None, "cores": [], "ssd": None}
+    ct = hwmon("coretemp")
+    if ct:
+        for t in sorted(glob.glob(f"{ct}/temp*_input")):
+            label, v = read(t.replace("_input", "_label")), read(t)
+            if not v.isdigit():
+                continue
+            if label.startswith("Package"):
+                out["cpu"] = int(v) // 1000
+            elif label.startswith("Core"):
+                out["cores"].append(int(v) // 1000)
+    nv = hwmon("nvme")
+    if nv and read(f"{nv}/temp1_input").isdigit():
+        out["ssd"] = int(read(f"{nv}/temp1_input")) // 1000
+    return out
+
+
+def fan():
+    tp = hwmon("thinkpad")
+    rpm = read(f"{tp}/fan1_input", "0") if tp else "0"
+    level = ""
+    for line in read("/proc/acpi/ibm/fan").splitlines():
+        if line.startswith("level:"):
+            level = line.split(":", 1)[1].strip()
+    return {"rpm": int(rpm) if rpm.isdigit() else 0, "level": level}
+
+
+def cpu_times():
+    """{'cpu': (busy, total), 'cpu0': ...} from /proc/stat"""
+    out = {}
+    for line in read("/proc/stat").splitlines():
+        if not line.startswith("cpu"):
+            break
+        name, *vals = line.split()
+        vals = [int(v) for v in vals]
+        idle = vals[3] + vals[4]                     # idle + iowait
+        total = sum(vals[:8])                        # leave out guest (already in user)
+        out[name] = (total - idle, total)
+    return out
+
+
+def pct(prev, cur):
+    db, dt = cur[0] - prev[0], cur[1] - prev[1]
+    return round(100 * db / dt) if dt > 0 else 0
+
+
+def proc_times():
+    out = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat") as f:
+                raw = f.read()
+            # comm can contain spaces/parens: split around the last ')'
+            comm = raw[raw.index("(") + 1:raw.rindex(")")]
+            fields = raw[raw.rindex(")") + 2:].split()
+            out[int(d)] = (comm, int(fields[11]) + int(fields[12]))   # utime + stime
+        except (OSError, ValueError, IndexError):
+            pass
+    return out
+
+
+def memory():
+    m = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, v = line.split(":", 1)
+        m[k] = int(v.split()[0]) * 1024
+    used = m["MemTotal"] - m["MemAvailable"]
+    swap_used = m["SwapTotal"] - m["SwapFree"]
+    gb = 1024 ** 3
+    return {
+        "used": round(used / gb, 1), "total": round(m["MemTotal"] / gb, 1),
+        "pct": round(100 * used / m["MemTotal"]),
+        "swap_used": round(swap_used / gb, 1), "swap_total": round(m["SwapTotal"] / gb, 1),
+    }
+
+
+def size(b):
+    """binary units like df -h: 46 GB, 2.0 TB"""
+    return f"{b / 1024 ** 4:.1f} TB" if b >= 1024 ** 4 else f"{-(-b // 1024 ** 3)} GB"  # round up
+
+
+def disks():
+    out = []
+    for mount, name in (("/", "System"), ("/home", "Home")):
+        try:
+            s = os.statvfs(mount)
+        except OSError:
+            continue
+        # same maths as df: reserved blocks count as neither used nor available
+        total = s.f_blocks * s.f_frsize
+        used = (s.f_blocks - s.f_bfree) * s.f_frsize
+        avail = s.f_bavail * s.f_frsize
+        out.append({"name": name, "mount": mount,
+                    "pct": -(-100 * used // (used + avail)),          # round up, like df
+                    "text": f"{size(used)} of {size(total)}"})
+    return out
+
+
+def freq_ghz():
+    fs = [int(read(f)) for f in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")
+          if read(f).isdigit()]
+    return round(sum(fs) / len(fs) / 1e6, 1) if fs else 0
+
+
+def uptime():
+    s = int(float(read("/proc/uptime", "0").split()[0]))
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    return f"{d}d {h}h" if d else f"{h}h {m}m"
+
+
+class Sampler:
+    """keeps the previous /proc sample so CPU and per-process usage are real rates."""
+
+    def __init__(self):
+        self.cpu = cpu_times()
+        self.procs = proc_times()
+        self.t = time.monotonic()
+
+    def sample(self, with_procs=True):
+        cpu, now = cpu_times(), time.monotonic()
+        cores = [pct(self.cpu[k], cpu[k]) for k in sorted((k for k in cpu if k != "cpu"),
+                                                         key=lambda k: int(k[3:]))]
+        total = pct(self.cpu["cpu"], cpu["cpu"])
+        top = []
+        if with_procs:
+            procs = proc_times()
+            elapsed = max(now - self.t, 0.1) * TICK
+            usage = {}
+            for pid, (comm, t) in procs.items():
+                if pid in self.procs and self.procs[pid][0] == comm:
+                    usage[comm] = usage.get(comm, 0) + (t - self.procs[pid][1])
+            top = [{"name": c, "cpu": round(100 * u / elapsed)}   # % of one core, like top
+                   for c, u in sorted(usage.items(), key=lambda x: -x[1])[:5] if u > 0]
+            self.procs = procs
+        self.cpu, self.t = cpu, now
+        return total, cores, top
+
+
+def state(sampler):
+    total, cores, top = sampler.sample()
+    t = temps()
+    return {
+        "cpu": total, "cores": cores, "freq": freq_ghz(), "load": " ".join(read("/proc/loadavg").split()[:3]),
+        "temp": t["cpu"], "core_temps": t["cores"], "ssd_temp": t["ssd"], "fan": fan(),
+        "mem": memory(), "disks": disks(), "procs": top, "uptime": uptime(),
+        "level": "hot" if (t["cpu"] or 0) >= HOT else "warm" if (t["cpu"] or 0) >= WARM or total >= BUSY else "",
+    }
+
+
+def eww_push(s):
+    subprocess.run(["eww", "update", f"sys={json.dumps(s)}"], capture_output=True)
+
+
+def popup_open():
+    r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
+    return any(l.startswith("popup-sysmon:") for l in r.stdout.splitlines())
+
+
+def waybar():
+    s = Sampler()
+    while True:
+        time.sleep(3)
+        total, _, _ = s.sample(with_procs=False)
+        t, m, f = temps(), memory(), fan()
+        temp = t["cpu"] or 0
+        cls = "hot" if temp >= HOT else "warm" if temp >= WARM or total >= BUSY else "normal"
+        tip = (f"CPU {total}% · {freq_ghz()} GHz · {temp}°C\n"
+               f"Memory {m['used']} of {m['total']} GB ({m['pct']}%)\n"
+               f"Fan {f['rpm']} rpm ({f['level']})\n\nclick for details")
+        print(json.dumps({"text": f"󰍛 {total}% {temp}°", "class": cls, "tooltip": tip}), flush=True)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "refresh"
+    if cmd == "waybar":
+        try:
+            waybar()
+        except (BrokenPipeError, KeyboardInterrupt):
+            sys.stderr.close()
+    elif cmd == "refresh":
+        s = Sampler()
+        time.sleep(0.4)
+        eww_push(state(s))
+    elif cmd == "open":
+        s = Sampler()
+        while True:
+            time.sleep(2)
+            if not popup_open():
+                break
+            eww_push(state(s))
+    elif cmd == "top":
+        subprocess.run([os.path.expanduser("~/.local/bin/bar-popup"), "close"], capture_output=True)
+        tool = "btop" if shutil.which("btop") else "top"
+        subprocess.Popen(["kitty", "--class", "sysmon", "-e", tool], start_new_session=True)
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

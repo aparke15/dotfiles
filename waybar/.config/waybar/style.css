@@ -44,6 +44,7 @@ window#waybar {
 #tray,
 #custom-swaync,
 #custom-cliphist,
+#custom-sysmon,
 #custom-media,
 #custom-updates,
 #custom-quick,
@@ -69,6 +70,7 @@ window#waybar {
 #network:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
+#custom-sysmon:hover,
 #custom-media:hover,
 #custom-updates:hover,
 #custom-quick:hover,
@@ -116,3 +118,7 @@ tooltip label {
 
 /* now playing: dimmer when paused */
 #custom-media.paused { color: #a89984; }
+
+/* system monitor: yellow when busy or warm (75°C), red when hot (88°C) */
+#custom-sysmon.warm { color: #fabd2f; }
+#custom-sysmon.hot  { color: #fb4934; }

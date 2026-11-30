@@ -13,6 +13,7 @@ packages=(
   waybar
   wofi
   zsh
+  git
   bin
   apps
 )

@@ -1,0 +1,11 @@
+[user]
+	email = aaronparker2319@gmail.com
+	name = Aaron Parker
+[core]
+	pager = delta
+[delta]
+	navigate = true
+[interactive]
+	diffFilter = difft --color=always --display side-by-side
+[init]
+	defaultBranch = main

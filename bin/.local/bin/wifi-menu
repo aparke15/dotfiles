@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Data and actions for the eww wifi popup (opened by bar-popup).
+
+  wifi-menu open          clear old status and rescan (bar-popup runs this after showing the popup)
+  wifi-menu refresh       push current state to eww (variable "wifi")
+  wifi-menu rescan        ask NetworkManager for a fresh scan, then refresh
+  wifi-menu radio         turn wifi on/off
+  wifi-menu pick <idx>    connect to network <idx> from the last refresh
+                          (asks for a password with wofi if it's secured and not saved)
+  wifi-menu disconnect
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "wifi-menu.json")
+SIGNAL_ICONS = ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"]
+
+
+def nm(*args, timeout=30):
+    return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def eww(*assignments):
+    subprocess.run(["eww", "update", *assignments], capture_output=True)
+
+
+def notify(title, body="", urgent=False):
+    cmd = ["notify-send", "-a", "wifi", title, body]
+    if urgent:
+        cmd[1:1] = ["-u", "critical"]
+    subprocess.run(cmd, capture_output=True)
+
+
+def fields(line):
+    """split one line of `nmcli -t` output: ':' separates, '\\' escapes."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur, esc = cur + ch, False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
+def wifi_device():
+    for line in nm("-t", "-f", "DEVICE,TYPE", "device").stdout.splitlines():
+        dev, typ = fields(line)[:2]
+        if typ == "wifi":
+            return dev
+    return None
+
+
+def saved_ssids():
+    ssids = set()
+    for line in nm("-t", "-f", "NAME,TYPE", "connection", "show").stdout.splitlines():
+        name, typ = fields(line)[:2]
+        if typ == "802-11-wireless":
+            ssid = nm("-g", "802-11-wireless.ssid", "connection", "show", "id", name).stdout.strip()
+            ssids.add(ssid or name)
+    return ssids
+
+
+def state():
+    enabled = nm("radio", "wifi").stdout.strip() == "enabled"
+    networks = {}
+    if enabled:
+        saved = saved_ssids()
+        out = nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no").stdout
+        for line in out.splitlines():
+            in_use, ssid, signal, security = (fields(line) + ["", "", "0", ""])[:4]
+            if not ssid:  # hidden network
+                continue
+            signal = int(signal or 0)
+            net = networks.setdefault(ssid, {
+                "ssid": ssid, "signal": 0, "active": False,
+                "secure": security not in ("", "--"), "security": security,
+                "saved": ssid in saved,
+            })
+            net["signal"] = max(net["signal"], signal)
+            net["active"] = net["active"] or in_use.strip() == "*"
+    nets = sorted(networks.values(), key=lambda n: (not n["active"], not n["saved"], -n["signal"]))
+    for i, n in enumerate(nets):
+        n["idx"] = i
+        n["icon"] = SIGNAL_ICONS[min(4, n["signal"] // 20)]
+    current = next((n["ssid"] for n in nets if n["active"]), "")
+    return {"enabled": enabled, "current": current, "networks": nets}
+
+
+def refresh():
+    s = state()
+    with open(CACHE, "w") as f:
+        json.dump(s, f)
+    eww(f"wifi={json.dumps(s)}")
+    return s
+
+
+def rescan():
+    eww("wifi_scanning=true")
+    nm("device", "wifi", "rescan")
+    time.sleep(3)  # rescan returns before results arrive
+    refresh()
+    eww("wifi_scanning=false")
+
+
+def ask_password(ssid):
+    r = subprocess.run(
+        ["wofi", "--dmenu", "--password", "--lines", "1", "--prompt", f"Password for {ssid}"],
+        input="", capture_output=True, text=True)
+    return r.stdout.rstrip("\n") if r.returncode == 0 else ""
+
+
+def pick(idx):
+    try:
+        with open(CACHE) as f:
+            net = json.load(f)["networks"][int(idx)]
+    except (OSError, ValueError, IndexError, KeyError):
+        return
+    ssid = net["ssid"]
+    if net["active"]:
+        return
+
+    password = None
+    if net["secure"] and not net["saved"]:
+        if "EAP" in net["security"] or "802.1X" in net["security"]:
+            notify(f"{ssid} needs enterprise login", "Set it up in the connection editor (right-click the wifi icon).")
+            return
+        subprocess.run([os.path.expanduser("~/.local/bin/bar-popup"), "close"])
+        password = ask_password(ssid)
+        if not password:
+            return
+
+    eww(f"wifi_status=Connecting to {ssid}…")
+    args = ["device", "wifi", "connect", ssid]
+    if password is not None:
+        # passed as an argument list (no shell), so any characters in the password are safe
+        args += ["password", password]
+    try:
+        r = nm(*args, timeout=60)
+        ok, err = r.returncode == 0, (r.stderr or r.stdout).strip()
+    except subprocess.TimeoutExpired:
+        ok, err = False, "timed out"
+
+    if ok:
+        eww("wifi_status=")
+        notify(f"Connected to {ssid}")
+    else:
+        if password is not None:
+            # don't keep a saved profile with a wrong password
+            nm("connection", "delete", "id", ssid)
+        msg = err.split("Error:")[-1].strip() or "failed"
+        eww(f"wifi_status=Couldn't connect to {ssid}")
+        notify(f"Couldn't connect to {ssid}", msg, urgent=True)
+    refresh()
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "refresh"
+    if cmd == "open":
+        eww("wifi_status=")
+        rescan()
+    elif cmd == "refresh":
+        refresh()
+    elif cmd == "rescan":
+        rescan()
+    elif cmd == "radio":
+        on = nm("radio", "wifi").stdout.strip() == "enabled"
+        nm("radio", "wifi", "off" if on else "on")
+        time.sleep(1)
+        refresh()
+        if not on:
+            rescan()
+    elif cmd == "pick" and len(sys.argv) > 2:
+        pick(sys.argv[2])
+    elif cmd == "disconnect":
+        dev = wifi_device()
+        if dev:
+            nm("device", "disconnect", dev)
+        refresh()
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

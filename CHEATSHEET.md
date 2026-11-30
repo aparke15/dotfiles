@@ -77,12 +77,14 @@ Hover any module for details.
 | workspaces | switch | | | previous / next workspace |
 | bell | notification panel | do not disturb | | |
 | clipboard | pick from history | delete one entry | **wipe history** | |
-| volume | mute | mixer (pavucontrol) | mute mic | volume |
-| wifi | connect (nmtui) | connection editor | | |
-| battery | | | | |
+| volume | sound menu: sliders, output/input devices, per-app volume | mute | mute mic | volume |
+| wifi | wifi menu: on/off, networks, click to join | connection editor | | |
+| battery | battery menu: both batteries, charge limit, power profile | | | |
 | brightness | panel with slider | | | brightness |
 | clock | GNOME Calendar | month / year view | back to today | change month |
 | power (red) | power menu | | | |
+
+Menus that drop down from the bar close with `Esc` or a click anywhere else.
 
 ## Terminal (kitty)
 
@@ -120,9 +122,10 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | update the system | `sys-update` (never plain `paru -Syu`) |
 | check everything's healthy | `sys-update check` |
 | check config after editing `hyprland.lua` | `sys-update verify` |
-| connect to wifi | click the wifi icon, or run `nmtui` |
-| change audio output / input | right-click the volume icon |
-| charge to 100% for a trip | `sudo tlp fullcharge` (back to 80% after reboot) |
+| connect to wifi | click the wifi icon and pick a network (or run `nmtui`) |
+| change audio output / input | click the volume icon and pick a device |
+| charge to 100% for a trip | battery icon → **Charge to 100%** (back to 80% after reboot or **Restore limit**) |
+| save battery / go faster | battery icon → power profile **Saver** / **Perf** (**Auto** to go back) |
 | change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
 | set up a new monitor layout | `hyprctl monitors` for names, then edit `~/.config/kanshi/config` |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |

@@ -59,22 +59,22 @@
     "on-click": "gnome-calendar"
   },
 
-  // left: mute speakers | right: pavucontrol | middle: mute mic | scroll: volume
+  // left: volume popup (eww) | right: mute speakers | middle: mute mic | scroll: volume
   "pulseaudio": {
     "format": "{volume}% {icon}",
     "format-muted": "muted 󰖁",
     "format-icons": { "default": ["󰕿", "󰖀", "󰕾"] },
     "scroll-step": 4,
     "max-volume": 100,
-    "tooltip-format": "{desc}\n{volume}% · mic {format_source}\n\nleft: mute · right: mixer · middle: mute mic",
+    "tooltip-format": "{desc}\n{volume}% · mic {format_source}\n\nleft: sound menu · right: mute · middle: mute mic",
     "format-source": "{volume}%",
     "format-source-muted": "muted",
-    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "on-click-right": "pavucontrol",
+    "on-click": "~/.local/bin/bar-popup toggle audio",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
     "on-click-middle": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
   },
 
-  // left: nmtui in kitty | right: connection editor
+  // left: wifi popup (eww) | right: connection editor
   "network": {
     "interval": 5,
     "format-wifi": "{icon}",
@@ -85,8 +85,8 @@
     "tooltip-format-wifi": "{essid}  {signalStrength}% · {frequency} GHz\n{ipaddr}/{cidr} via {gwaddr}\n󰁅 {bandwidthDownBytes}  󰁝 {bandwidthUpBytes}",
     "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr} via {gwaddr}\n󰁅 {bandwidthDownBytes}  󰁝 {bandwidthUpBytes}",
     "tooltip-format-linked": "{ifname} (no IP)",
-    "tooltip-format-disconnected": "Disconnected\nleft-click to connect",
-    "on-click": "kitty --class nmtui -e nmtui",
+    "tooltip-format-disconnected": "Disconnected\nclick for networks",
+    "on-click": "~/.local/bin/bar-popup toggle wifi",
     "on-click-right": "nm-connection-editor"
   },
 
@@ -98,8 +98,9 @@
     "format-plugged": "{capacity}% 󰚥",
     "format-full": "{capacity}% 󰚥",
     "format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
-    "tooltip-format": "{timeTo}\n{power:.1f} W · health {health}% · {cycles} cycles",
-    "states": { "warning": 20, "critical": 10 }
+    "tooltip-format": "{timeTo}\n{power:.1f} W · health {health}% · {cycles} cycles\nclick for details",
+    "states": { "warning": 20, "critical": 10 },
+    "on-click": "~/.local/bin/bar-popup toggle battery"   // both batteries, charge limit, power profile
   },
 
   // scroll to change brightness | click: slider in the swaync panel

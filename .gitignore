@@ -25,3 +25,5 @@
 # never commit vscode profiles (if they ever get copied in)
 .vscode/
 .vscode-oss/
+# python bytecode
+__pycache__/

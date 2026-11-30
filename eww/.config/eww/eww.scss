@@ -53,3 +53,144 @@ $red: #fb4934;
   font-size: 11px;
   color: $gray;
 }
+
+// ---------------------------------------------------------------- bar popups
+.popup-backdrop { background-color: transparent; }
+
+.popup {
+  background-color: $bg;
+  border: 1px solid rgba(250, 189, 47, 0.35);
+  border-radius: 12px;
+  padding: 14px;
+  color: $fg;
+  font-size: 13px;
+}
+
+.popup-title { font-size: 15px; font-weight: bold; }
+.muted { color: $gray; font-size: 12px; }
+.status { color: $yellow; font-size: 12px; }
+
+.icon-btn {
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 16px;
+  &:hover { background-color: $bg1; }
+}
+
+.switch {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background-color: $bg1;
+  color: $gray;
+  font-weight: bold;
+  &.on { background-color: $yellow; color: $bg; }
+}
+
+.current {
+  padding: 10px;
+  border-radius: 10px;
+  background-color: rgba(60, 56, 54, 0.6);
+  .current-icon { font-size: 22px; color: $yellow; }
+  .current-name { font-weight: bold; }
+}
+
+.text-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  color: $gray;
+  &:hover { background-color: $bg2; color: $fg; }
+}
+
+.row {
+  padding: 7px 10px;
+  border-radius: 8px;
+  &:hover { background-color: $bg1; }
+  &.active { color: $yellow; }
+  .sig  { font-size: 16px; }
+  .lock { color: $gray; }
+  .tag  { color: $gray; font-size: 11px; }
+}
+
+.footer-btn {
+  padding: 7px;
+  border-radius: 8px;
+  color: $gray;
+  border-top: 1px solid $bg1;
+  &:hover { background-color: $bg1; color: $fg; }
+}
+
+// ---------------------------------------------------------------- volume popup
+.section { color: $gray; font-size: 11px; font-weight: bold; margin-top: 4px; }
+.row .check { color: $yellow; }
+.app-name { color: $gray; font-size: 12px; margin-bottom: 2px; }
+
+.mute-btn {
+  min-width: 28px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  font-size: 18px;
+  color: $fg;
+  &:hover { background-color: $bg1; }
+  &.muted { color: $red; }
+}
+
+.pct { color: $gray; font-size: 12px; }
+
+.slider {
+  trough {
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: $bg1;
+  }
+  highlight {
+    border-radius: 999px;
+    background-color: $yellow;
+  }
+  slider {
+    min-width: 14px;
+    min-height: 14px;
+    margin: -5px;
+    border-radius: 999px;
+    background-color: $fg;
+  }
+  &.muted highlight { background-color: $gray; }
+}
+
+// ---------------------------------------------------------------- battery popup
+.big-pct { font-size: 30px; font-weight: bold; color: $yellow; }
+
+.bat {
+  padding: 10px;
+  border-radius: 10px;
+  background-color: rgba(60, 56, 54, 0.6);
+  .bat-pct { font-weight: bold; }
+}
+
+.bar {
+  trough {
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: $bg2;
+  }
+  progress {
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: #b8bb26;
+  }
+  &.low progress { background-color: $red; }
+}
+
+.segments {
+  border-radius: 10px;
+  background-color: $bg1;
+  padding: 3px;
+}
+
+.seg {
+  padding: 5px 4px;
+  border-radius: 8px;
+  color: $gray;
+  font-size: 12px;
+  &:hover { color: $fg; }
+  &.on { background-color: $yellow; color: $bg; font-weight: bold; }
+}

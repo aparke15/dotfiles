@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Data and actions for the eww battery popup (opened by bar-popup). ThinkPad T480: BAT0 is the
+internal front battery, BAT1 the removable rear one.
+
+  battery-menu refresh          push state to eww (variable "battery")
+  battery-menu open             keep refreshing every few seconds while the popup is open
+  battery-menu fullcharge       charge both batteries to 100% until reboot      (asks for password)
+  battery-menu limit            back to the configured charge limits            (asks for password)
+  battery-menu profile auto|performance|balanced|power-saver                    (asks for password)
+
+Root actions go through pkexec. The popup is closed first so the password dialog isn't hidden
+under it.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+PS = "/sys/class/power_supply"
+NAMES = {"BAT0": "Front (internal)", "BAT1": "Rear (removable)"}
+PROFILES = {"0": "performance", "1": "balanced", "2": "power-saver"}
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def num(path):
+    try:
+        return int(read(path, "0"))
+    except ValueError:
+        return 0
+
+
+def hm(hours):
+    if hours <= 0 or hours > 48:
+        return ""
+    h, m = int(hours), int(round((hours % 1) * 60))
+    if m == 60:
+        h, m = h + 1, 0
+    return f"{h}:{m:02d}"
+
+
+def state():
+    bats = []
+    for d in sorted(glob.glob(f"{PS}/BAT*")):
+        bid = os.path.basename(d)
+        now, full, design = num(f"{d}/energy_now"), num(f"{d}/energy_full"), num(f"{d}/energy_full_design")
+        bats.append({
+            "id": bid, "name": NAMES.get(bid, bid),
+            "pct": num(f"{d}/capacity"), "status": read(f"{d}/status"),
+            "now": now, "full": full, "power": num(f"{d}/power_now"),
+            "health": round(100 * full / design) if design else 0,
+            "wh": f"{full / 1e6:.1f} of {design / 1e6:.1f} Wh",
+            "cycles": num(f"{d}/cycle_count"),
+            "start": num(f"{d}/charge_control_start_threshold"),
+            "end": num(f"{d}/charge_control_end_threshold"),
+        })
+
+    ac = read(f"{PS}/AC/online") == "1"
+    now, full = sum(b["now"] for b in bats), sum(b["full"] for b in bats)
+    watts = sum(b["power"] for b in bats) / 1e6
+    pct = round(100 * now / full) if full else 0
+    statuses = {b["status"] for b in bats}
+    ends = {b["end"] for b in bats}
+    end = max(ends) if ends else 100
+
+    if "Charging" in statuses:
+        target = sum(b["full"] * b["end"] / 100 for b in bats)
+        left = hm(max(0, target - now) / 1e6 / watts) if watts else ""
+        status = f"Charging · {watts:.1f} W" + (f" · {end}% in {left}" if left else "")
+    elif "Discharging" in statuses and not ac:
+        left = hm(now / 1e6 / watts) if watts else ""
+        status = f"On battery · {watts:.1f} W" + (f" · {left} left" if left else "")
+    elif ac and end < 100:
+        status = (f"Plugged in · not charging (over {end}%)" if pct > end + 2
+                  else f"Plugged in · holding at {end}%")
+    elif ac:
+        status = "Plugged in · full" if pct >= 99 else "Plugged in"
+    else:
+        status = "On battery"
+
+    starts = {b["start"] for b in bats}
+    if ends == {100}:
+        limit, limited = "100% until reboot", False
+    elif len(ends) == 1 and len(starts) == 1:
+        limit, limited = f"Charges to {starts.pop()}–{ends.pop()}%", True
+    else:
+        limit = ", ".join(f'{b["id"]} {b["start"]}–{b["end"]}%' for b in bats)
+        limited = 100 not in ends
+
+    prof = PROFILES.get(read("/run/tlp/last_pwr").split(" ")[0], "")
+    manual = os.path.exists("/run/tlp/manual_mode")
+
+    for b in bats:  # drop internals eww doesn't need
+        for k in ("now", "full", "power", "start", "end"):
+            b.pop(k)
+    return {
+        "pct": pct, "ac": ac, "status": status, "limit": limit, "limited": limited,
+        "profile": prof, "auto": not manual, "batteries": bats,
+    }
+
+
+def eww(*assignments):
+    subprocess.run(["eww", "update", *assignments], capture_output=True)
+
+
+def refresh():
+    eww(f"battery={json.dumps(state())}")
+
+
+def popup_open():
+    r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
+    return any(line.startswith("popup-battery:") for line in r.stdout.splitlines())
+
+
+def root(cmd, done_msg):
+    """close the popup (so the password dialog is visible), run cmd as root, report."""
+    subprocess.run([os.path.expanduser("~/.local/bin/bar-popup"), "close"], capture_output=True)
+    r = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True)
+    if r.returncode == 0:
+        subprocess.run(["notify-send", "-a", "battery", done_msg], capture_output=True)
+    elif r.returncode not in (126, 127):  # 126/127: password dialog cancelled / not authorized
+        msg = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["failed"]
+        subprocess.run(["notify-send", "-a", "battery", "-u", "critical", "Battery: failed", msg[0]],
+                       capture_output=True)
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "refresh"), sys.argv[2:]
+    if cmd == "refresh":
+        refresh()
+    elif cmd == "open":
+        while True:
+            time.sleep(3)
+            if not popup_open():
+                break
+            refresh()
+    elif cmd == "fullcharge":
+        root("tlp fullcharge BAT0 && tlp fullcharge BAT1",
+             "Charging both batteries to 100% (the limit comes back after a reboot)")
+    elif cmd == "limit":
+        root("tlp setcharge BAT0 && tlp setcharge BAT1", "Charge limit restored")
+    elif cmd == "profile" and args and args[0] in ("auto", "performance", "balanced", "power-saver"):
+        p = args[0]
+        root("tlp start" if p == "auto" else f"tlp {p}",
+             "Power profile: automatic (follows AC / battery)" if p == "auto"
+             else f"Power profile: {p} (until reboot, or pick Auto)")
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

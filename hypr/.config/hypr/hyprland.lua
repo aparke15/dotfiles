@@ -265,6 +265,12 @@ hl.define_submap("power", function()
     hl.bind("SUPER + SHIFT + P", exec(pm .. "close"))
 end)
 
+-- while a bar popup (eww menu under a waybar module) is open: Esc closes it.
+-- every other key still reaches the focused app.
+hl.define_submap("popup", function()
+    hl.bind("Escape", exec("~/.local/bin/bar-popup close"))
+end)
+
 ------------------------------
 -- window management
 ------------------------------

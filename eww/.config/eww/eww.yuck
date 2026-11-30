@@ -33,3 +33,178 @@
       (label :class "icon" :text icon)
       (label :class "name" :text {confirm == action ? "Confirm?" : label})
       (label :class "key"  :text key))))
+
+;; ---------------------------------------------------------------- bar popups
+;; drop-down menus under waybar modules, opened by ~/.local/bin/bar-popup <name>.
+;; popup-backdrop is a transparent full-screen window that closes them on an outside click.
+(defwindow popup-backdrop
+  :geometry (geometry :width "100%" :height "100%" :anchor "center")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (eventbox :class "popup-backdrop" :hexpand true :vexpand true
+            :onclick "~/.local/bin/bar-popup close"
+    (box)))
+
+;; ------------------------------------------------ wifi (data from ~/.local/bin/wifi-menu)
+(defvar wifi '{"enabled": false, "current": "", "networks": []}')
+(defvar wifi_scanning false)
+(defvar wifi_status "")
+
+(defwindow popup-wifi
+  :geometry (geometry :width "360px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (wifi-popup))
+
+(defwidget wifi-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (box :class "popup-header" :space-evenly false :spacing 8
+      (label :class "popup-title" :halign "start" :hexpand true :text "Wi-Fi")
+      (button :class "icon-btn" :tooltip "Scan again" :visible {wifi.enabled}
+              :onclick "~/.local/bin/wifi-menu rescan &"
+        (label :class {wifi_scanning ? "spin" : ""} :text {wifi_scanning ? "󰑓" : "󰑐"}))
+      (button :class "switch ${wifi.enabled ? 'on' : ''}" :onclick "~/.local/bin/wifi-menu radio &"
+        {wifi.enabled ? "On" : "Off"}))
+
+    (box :class "current" :visible {wifi.current != ""} :space-evenly false :spacing 10
+      (label :class "current-icon" :text "󰖩")
+      (box :orientation "v" :space-evenly false :hexpand true
+        (label :class "muted" :halign "start" :text "Connected to")
+        (label :class "current-name" :halign "start" :limit-width 26 :text {wifi.current}))
+      (button :class "text-btn" :onclick "~/.local/bin/wifi-menu disconnect &" "Disconnect"))
+
+    (label :class "status" :visible {wifi_status != ""} :halign "start" :wrap true :text wifi_status)
+
+    (label :class "muted" :visible {!wifi.enabled} :halign "start" :text "Wi-Fi is off")
+    (label :class "muted" :visible {wifi.enabled && arraylength(wifi.networks) == 0}
+           :halign "start" :text {wifi_scanning ? "Scanning…" : "No networks found"})
+
+    (scroll :vscroll true :hscroll false :height 300 :visible {wifi.enabled && arraylength(wifi.networks) > 0}
+      (box :orientation "v" :space-evenly false :spacing 2
+        (for net in {wifi.networks}
+          (button :class "row ${net.active ? 'active' : ''}"
+                  :tooltip {net.active ? "Connected" : net.saved ? "Saved: click to connect" : net.secure ? "Click and enter the password" : "Open network: click to connect"}
+                  :onclick "~/.local/bin/wifi-menu pick ${net.idx} &"
+            (box :space-evenly false :spacing 10
+              (label :class "sig" :text {net.icon})
+              (label :halign "start" :hexpand true :limit-width 24 :text {net.ssid})
+              (label :class "tag" :visible {net.saved && !net.active} :text "saved")
+              (label :class "lock" :text {net.secure ? "󰌾" : ""}))))))
+
+    (button :class "footer-btn"
+            :onclick "~/.local/bin/bar-popup close; kitty --class nmtui -e nmtui &"
+      "Network settings…")))
+
+;; ------------------------------------------------ volume (data from ~/.local/bin/audio-menu)
+(defvar audio '{"out": {"vol": 0, "mute": false, "label": ""}, "in": {"vol": 0, "mute": false, "label": ""}, "outputs": [], "inputs": [], "apps": []}')
+
+(defwindow popup-audio
+  :geometry (geometry :width "360px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (audio-popup))
+
+;; one volume line: mute button, slider, percentage. sliders call pactl directly.
+(defwidget vol-line [icon muted vol onmute onslide]
+  (box :class "vol-line" :space-evenly false :spacing 8
+    (button :class "mute-btn ${muted ? 'muted' : ''}" :tooltip {muted ? "Unmute" : "Mute"} :onclick onmute
+      icon)
+    (scale :class "slider ${muted ? 'muted' : ''}" :hexpand true :min 0 :max 101 :value vol
+           :onchange onslide)
+    (label :class "pct" :width 40 :xalign 1 :text "${vol}%")))
+
+(defwidget audio-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (label :class "popup-title" :halign "start" :text "Sound")
+
+    (label :class "section" :halign "start" :text "OUTPUT")
+    (vol-line :icon {audio.out.mute ? "󰖁" : "󰕾"} :muted {audio.out.mute} :vol {audio.out.vol}
+              :onmute "~/.local/bin/audio-menu mute out &"
+              :onslide "pactl set-sink-volume @DEFAULT_SINK@ {}%")
+    (box :orientation "v" :space-evenly false :spacing 2
+      (for d in {audio.outputs}
+        (button :class "row ${d.active ? 'active' : ''}" :tooltip {d.sub}
+                :onclick "~/.local/bin/audio-menu out ${d.idx} &"
+          (box :space-evenly false :spacing 10
+            (label :class "sig" :text {d.icon})
+            (label :halign "start" :hexpand true :limit-width 30 :text {d.label})
+            (label :class "check" :text {d.active ? "󰄬" : ""})))))
+
+    (label :class "section" :halign "start" :text "INPUT")
+    (vol-line :icon {audio.in.mute ? "󰍭" : "󰍬"} :muted {audio.in.mute} :vol {audio.in.vol}
+              :onmute "~/.local/bin/audio-menu mute in &"
+              :onslide "pactl set-source-volume @DEFAULT_SOURCE@ {}%")
+    (box :orientation "v" :space-evenly false :spacing 2
+      (for d in {audio.inputs}
+        (button :class "row ${d.active ? 'active' : ''}" :tooltip {d.sub}
+                :onclick "~/.local/bin/audio-menu in ${d.idx} &"
+          (box :space-evenly false :spacing 10
+            (label :class "sig" :text {d.icon})
+            (label :halign "start" :hexpand true :limit-width 30 :text {d.label})
+            (label :class "check" :text {d.active ? "󰄬" : ""})))))
+
+    (box :orientation "v" :space-evenly false :spacing 6 :visible {arraylength(audio.apps) > 0}
+      (label :class "section" :halign "start" :text "APPS")
+      (for a in {audio.apps}
+        (box :orientation "v" :space-evenly false
+          (label :class "app-name" :halign "start" :limit-width 40
+                 :text {a.media == "" ? a.name : "${a.name} · ${a.media}"})
+          (vol-line :icon {a.mute ? "󰖁" : "󰕾"} :muted {a.mute} :vol {a.vol}
+                    :onmute "~/.local/bin/audio-menu app-mute ${a.id} &"
+                    :onslide "pactl set-sink-input-volume ${a.id} {}%"))))
+
+    (button :class "footer-btn" :onclick "~/.local/bin/bar-popup close; pavucontrol &"
+      "Sound settings…")))
+
+;; ------------------------------------------------ battery (data from ~/.local/bin/battery-menu)
+(defvar battery '{"pct": 0, "ac": false, "status": "", "limit": "", "limited": true, "profile": "", "auto": true, "batteries": []}')
+
+(defwindow popup-battery
+  :geometry (geometry :width "360px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (battery-popup))
+
+(defwidget profile-btn [id label]
+  (button :class "seg ${(id == 'auto' && battery.auto) || (!battery.auto && battery.profile == id) ? 'on' : ''}"
+          :onclick "~/.local/bin/battery-menu profile ${id} &"
+    label))
+
+(defwidget battery-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (box :space-evenly false :spacing 12
+      (label :class "big-pct" :text "${battery.pct}%")
+      (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+        (label :class "popup-title" :halign "start" :text "Battery")
+        (label :class "muted" :halign "start" :wrap true :text {battery.status})))
+
+    ;; wrapped in its own box: eww re-appends (for ...) children at the end of their parent on update
+    (box :orientation "v" :space-evenly false :spacing 10
+      (for b in {battery.batteries}
+        (box :class "bat" :orientation "v" :space-evenly false :spacing 4
+          (box :space-evenly false
+            (label :halign "start" :hexpand true :text {b.name})
+            (label :class "bat-pct" :text "${b.pct}%"))
+          (progress :class "bar ${b.pct <= 15 ? 'low' : ''}" :value {b.pct} :orientation "h")
+          (label :class "muted" :halign "start"
+                 :text "health ${b.health}% · ${b.wh} · ${b.cycles} cycles"))))
+
+    (label :class "section" :halign "start" :text "CHARGE LIMIT")
+    (box :space-evenly false :spacing 8
+      (label :halign "start" :hexpand true :wrap true :text {battery.limit})
+      (button :class "text-btn" :onclick "~/.local/bin/battery-menu ${battery.limited ? 'fullcharge' : 'limit'} &"
+              :tooltip {battery.limited ? "Charge both batteries to 100% until the next reboot (asks for your password)" : "Go back to the 75–80% limit (asks for your password)"}
+        {battery.limited ? "Charge to 100%" : "Restore limit"}))
+
+    (label :class "section" :halign "start" :text "POWER PROFILE")
+    (box :class "segments" :space-evenly true
+      (profile-btn :id "auto" :label "Auto")
+      (profile-btn :id "performance" :label "Perf")
+      (profile-btn :id "balanced" :label "Balanced")
+      (profile-btn :id "power-saver" :label "Saver"))
+    (label :class "muted" :halign "start" :wrap true
+           :text {battery.auto ? "Now ${battery.profile} · follows AC / battery" : "Pinned until reboot or Auto"})))

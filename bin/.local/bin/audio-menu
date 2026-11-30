@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Data and actions for the eww volume popup (opened by bar-popup).
+
+  audio-menu refresh          push current state to eww (variable "audio")
+  audio-menu open             follow PipeWire changes while the popup is open (live sliders)
+  audio-menu out <idx>        make output <idx> (from the last refresh) the default
+  audio-menu in <idx>         make input <idx> the default
+  audio-menu mute out|in      toggle mute on the default output / input
+  audio-menu app-mute <id>    toggle mute on an app's stream
+
+Sliders call pactl directly from eww.yuck (faster than starting python on every drag step).
+"""
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+CACHE = os.path.join(RUNTIME, "audio-menu.json")
+PIDFILE = os.path.join(RUNTIME, "audio-menu.pid")
+
+
+def pactl_json(*args):
+    r = subprocess.run(["pactl", "-f", "json", *args], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout or "[]")
+    except json.JSONDecodeError:
+        return []
+
+
+def pactl(*args):
+    subprocess.run(["pactl", *args], capture_output=True)
+
+
+def default(kind):
+    return subprocess.run(["pactl", f"get-default-{kind}"], capture_output=True, text=True).stdout.strip()
+
+
+def volume(obj):
+    vals = [int(c["value_percent"].rstrip("%")) for c in obj.get("volume", {}).values()]
+    return round(sum(vals) / len(vals)) if vals else 0
+
+
+def icon_for(text, is_input):
+    t = text.lower()
+    if "bluez" in t or "bluetooth" in t:
+        return "󰂰"
+    if "hdmi" in t or "displayport" in t or "dp-" in t:
+        return "󰍹"
+    if "headset" in t:
+        return "󰋎"
+    if "headphone" in t:
+        return "󰋋"
+    if "usb" in t:
+        return "󰕓"
+    return "󰍬" if is_input else "󰓃"
+
+
+def devices(kind):
+    """one entry per usable (device, port), so Speakers and Headphones are separate rows."""
+    is_input = kind == "sources"
+    items = pactl_json("list", kind)
+    if is_input:
+        items = [d for d in items if not d["name"].endswith(".monitor")]
+    dflt = default("source" if is_input else "sink")
+    out = []
+    for d in items:
+        ports = [p for p in d.get("ports", []) if p.get("availability") != "not available"]
+        if not ports:
+            ports = [None]
+        for p in ports:
+            label = p["description"] if p else d["description"]
+            sub = d["description"] if p and len(d.get("ports", [])) > 0 else ""
+            active = d["name"] == dflt and (p is None or p["name"] == d.get("active_port"))
+            out.append({
+                "name": d["name"], "port": p["name"] if p else "",
+                "label": label, "sub": "" if sub == label else sub,
+                "icon": icon_for(f'{d["name"]} {label}', is_input),
+                "active": active, "vol": volume(d), "mute": d.get("mute", False),
+            })
+    for i, o in enumerate(out):
+        o["idx"] = i
+    return out
+
+
+def apps():
+    out = []
+    for s in pactl_json("list", "sink-inputs"):
+        p = s.get("properties", {})
+        name = p.get("application.name") or p.get("application.process.binary") or "App"
+        media = p.get("media.name", "")
+        out.append({
+            "id": s["index"], "name": name,
+            "media": "" if media.lower() in (name.lower(), "playback", "audio stream") else media,
+            "vol": volume(s), "mute": s.get("mute", False),
+        })
+    return out
+
+
+def state():
+    outs, ins = devices("sinks"), devices("sources")
+    cur_out = next((o for o in outs if o["active"]), outs[0] if outs else None)
+    cur_in = next((i for i in ins if i["active"]), ins[0] if ins else None)
+    return {
+        "out": {"vol": cur_out["vol"], "mute": cur_out["mute"], "label": cur_out["label"]} if cur_out
+               else {"vol": 0, "mute": True, "label": "No output"},
+        "in": {"vol": cur_in["vol"], "mute": cur_in["mute"], "label": cur_in["label"]} if cur_in
+              else {"vol": 0, "mute": True, "label": "No input"},
+        "outputs": outs, "inputs": ins, "apps": apps(),
+    }
+
+
+def refresh():
+    s = state()
+    with open(CACHE, "w") as f:
+        json.dump(s, f)
+    subprocess.run(["eww", "update", f"audio={json.dumps(s)}"], capture_output=True)
+
+
+def popup_open():
+    r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
+    return any(line.startswith("popup-audio:") for line in r.stdout.splitlines())
+
+
+def follow():
+    """refresh on PipeWire changes until the popup closes (debounced so slider drags stay smooth)."""
+    try:  # only one follower at a time
+        with open(PIDFILE) as f:
+            os.kill(int(f.read()), signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    pending, last_check = False, time.monotonic()
+    try:
+        while True:
+            ready, _, _ = select.select([proc.stdout], [], [], 0.25)
+            if ready:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                if any(k in line for k in ("sink", "source", "server")):
+                    pending = True
+                continue
+            if pending:  # 250ms of quiet after a change
+                refresh()
+                pending = False
+            if time.monotonic() - last_check > 1:
+                last_check = time.monotonic()
+                if not popup_open():
+                    break
+    finally:
+        proc.terminate()
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+
+
+def pick(kind, idx):
+    try:
+        with open(CACHE) as f:
+            dev = json.load(f)["outputs" if kind == "out" else "inputs"][int(idx)]
+    except (OSError, ValueError, IndexError, KeyError):
+        return
+    what = "sink" if kind == "out" else "source"
+    pactl(f"set-default-{what}", dev["name"])
+    if dev["port"]:
+        pactl(f"set-{what}-port", dev["name"], dev["port"])
+    refresh()
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "refresh"), sys.argv[2:]
+    if cmd == "refresh":
+        refresh()
+    elif cmd == "open":
+        follow()
+    elif cmd in ("out", "in") and args:
+        pick(cmd, args[0])
+    elif cmd == "mute" and args:
+        pactl("set-sink-mute" if args[0] == "out" else "set-source-mute",
+              "@DEFAULT_SINK@" if args[0] == "out" else "@DEFAULT_SOURCE@", "toggle")
+        refresh()
+    elif cmd == "app-mute" and args:
+        pactl("set-sink-input-mute", args[0], "toggle")
+        refresh()
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

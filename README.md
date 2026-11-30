@@ -15,6 +15,7 @@ into `/etc`, see [System config](#system-config-system)).
 - [System config (`system/`)](#system-config-system)
 - [Hyprspace (workspace overview plugin)](#hyprspace-workspace-overview-plugin)
 - [When things break](#when-things-break)
+- [Hardware notes](#hardware-notes)
 
 ## Install on a new machine
 
@@ -56,7 +57,7 @@ Each can also be run on its own:
 | `waybar` | `~/.config/waybar/` | top bar; every module has hover info and click/scroll actions |
 | `swaync` | `~/.config/swaync/` | notification daemon + panel (with a brightness slider) |
 | `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history |
-| `eww` | `~/.config/eww/` | widgets: the power menu (`eww.yuck` layout, `eww.scss` gruvbox styles) |
+| `eww` | `~/.config/eww/` | widgets: the power menu and the bar popups (`eww.yuck` layout, `eww.scss` gruvbox styles) |
 | `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml`, `~/.config/zsh/` | see [Shell](#shell) |
@@ -79,6 +80,10 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
+| `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
+| `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
+| `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
+| `wifi-menu` | wifi popup | lists networks, joins them (wofi password prompt for new secured ones), on/off, disconnect |
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
 | `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
@@ -109,6 +114,45 @@ get two lock screens. The session also locks before sleep.
   `confirm`, which turns the button red.
 - To add more widgets, define windows in `eww/.config/eww/eww.yuck` and open them with
   `eww open <name>`.
+
+**Bar popups** (eww): clicking some waybar modules drops down a small menu under them.
+
+- `bar-popup toggle <name>` opens the eww window `popup-<name>`, centred under the cursor, on
+  the monitor that was clicked. A transparent full-screen `popup-backdrop` window closes it on
+  any outside click, and Hyprland's `popup` submap closes it on `Esc`.
+- If `~/.local/bin/<name>-menu` exists, it runs with `refresh` before the window shows (so data is
+  never stale) and with `open` in the background afterwards (for slow things like a wifi scan).
+- **Wi-Fi**: on/off, the current network with Disconnect, and nearby networks (one row per network
+  at its strongest signal; hidden networks skipped). Click a row to join:
+  - saved and open networks connect straight away
+  - new secured ones ask for the password with a hidden wofi prompt
+  - enterprise (802.1X) networks point you to the connection editor
+  - a failed join deletes the profile it created, so a wrong password isn't kept
+
+  The password goes to `nmcli` as an argument list, not through a shell.
+- **Sound**:
+  - output and input volume sliders with mute buttons
+  - every usable output and input as a row (e.g. Speakers, and Headphones once plugged in); click
+    one to make it the default
+  - a per-app volume section while anything is playing
+  - while it's open, `audio-menu open` follows `pactl subscribe`, so the sliders track the volume
+    keys
+  - the sliders call `pactl` directly and only act when dragged, never when the data refreshes
+- **Battery**:
+  - overall charge and what's happening ("charging", "on battery", "not charging (over 80%)"),
+    with watts and time left or time to the limit
+  - a card per battery (front/internal BAT0 and rear/removable BAT1) with charge, health
+    (capacity vs. design), capacity in Wh, and cycle count
+  - **Charge to 100%** / **Restore limit**
+  - the TLP power profile: **Auto** follows AC/battery; Performance, Balanced or Saver stay pinned
+    until reboot
+  - these buttons need root, so they close the popup and ask for your password with `pkexec`
+  - the data refreshes every 3 seconds while it's open
+- **Adding a popup**:
+  1. Add a `popup-<name>` window to `eww.yuck`.
+  2. Add `<name>` and its width to `POPUPS` / `WIDTH` in `bar-popup`.
+  3. Optionally add a `<name>-menu` script.
+  4. Point the waybar module's `on-click` at `bar-popup toggle <name>`.
 
 **PATH**: greetd starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds `~/.local/bin`
 itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.
@@ -243,3 +287,51 @@ Both `linux` and `linux-lts` are installed so one can stand in for the other.
 
 **Broke a config file**: everything here is in git. Run `git -C ~/dotfiles diff`, then
 `git -C ~/dotfiles checkout -- <file>`.
+
+## Hardware notes
+
+### Corsair M65 Pro RGB: wheel click (middle click) does nothing
+
+Found 2026-11-30. Middle click works on the TrackPoint, but not on the Corsair (USB `1b1c:1b2e`).
+
+**What was checked:**
+
+- The kernel sees the mouse as a normal mouse (`ID_INPUT_MOUSE=1`, not a joystick, even though it
+  also gets a `js0` handler). It advertises 32 buttons, codes 272–303, which includes middle (274).
+  Check with:
+  `awk 'BEGIN{RS=""} /Corsair/' /proc/bus/input/devices`.
+- With a logger on **every** button code from 274 to 303 (below), clicking the Corsair's wheel
+  logged **nothing**. The same logger caught the TrackPoint's middle button straight away.
+- So the mouse sends no button event at all for the wheel click. No Hyprland or libinput setting
+  can remap it, because nothing arrives.
+
+**Likely causes** (not yet confirmed):
+
+1. **The mouse's onboard profile.** The M65 stores button mappings in the mouse itself. If iCUE
+   ever remapped the wheel click (to DPI switching, a macro, or "disabled"), that follows the
+   mouse to every computer. A hint: clicking the wheel changes pointer speed or the DPI light.
+2. **A worn switch.** If the click feels mushy, or doesn't work on another computer either, it's
+   the hardware.
+
+**Fixes to try:**
+
+- **ckb-next** (open-source Corsair tool, in Arch's main repos): `sudo pacman -S ckb-next`, then
+  run `ckb-next`. It can show the mouse's button bindings and set the wheel click back to middle
+  click, or reset the profile. Its daemon needs to be running:
+  `sudo systemctl enable --now ckb-next-daemon`.
+- Or reset the onboard profile with iCUE on a Windows/Mac machine.
+
+**How to see which button a mouse actually sends** (reusable for any mouse). This adds temporary
+loggers that don't block clicks; `hyprctl reload` removes them:
+
+```bash
+: > /tmp/buttons.log
+hyprctl dispatch 'function() for c = 272, 303 do hl.bind("mouse:" .. c, hl.dsp.exec_cmd("echo \"$(date +%T) button " .. c .. "\" >> /tmp/buttons.log"), { non_consuming = true }) end end'
+# click the buttons you want to identify, then:
+cat /tmp/buttons.log
+hyprctl reload
+```
+
+Codes: 272 left, 273 right, 274 middle, 275/276 side (back/forward). If a button logs a code,
+Hyprland can bind it (`hl.bind("mouse:<code>", ...)`). If it logs nothing, the device isn't
+sending it.

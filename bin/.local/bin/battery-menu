@@ -3,7 +3,8 @@
 internal front battery, BAT1 the removable rear one.
 
   battery-menu refresh          push state to eww (variable "battery")
-  battery-menu open             keep refreshing every few seconds while the popup is open
+  battery-menu open [window]    keep refreshing every few seconds while that eww window is open
+                                (default popup-battery)
   battery-menu fullcharge       charge both batteries to 100% until reboot      (asks for password)
   battery-menu limit            back to the configured charge limits            (asks for password)
   battery-menu profile auto|performance|balanced|power-saver                    (asks for password)
@@ -115,9 +116,9 @@ def refresh():
     eww(f"battery={json.dumps(state())}")
 
 
-def popup_open():
+def popup_open(window="popup-battery"):
     r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
-    return any(line.startswith("popup-battery:") for line in r.stdout.splitlines())
+    return any(line.startswith(f"{window}:") for line in r.stdout.splitlines())
 
 
 def root(cmd, done_msg):
@@ -137,9 +138,10 @@ def main():
     if cmd == "refresh":
         refresh()
     elif cmd == "open":
+        window = args[0] if args else "popup-battery"
         while True:
             time.sleep(3)
-            if not popup_open():
+            if not popup_open(window):
                 break
             refresh()
     elif cmd == "fullcharge":

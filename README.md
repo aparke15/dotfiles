@@ -81,6 +81,7 @@ Scripts in `bin/.local/bin/`:
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
+| `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
 | `wifi-menu` | wifi popup | lists networks, joins them (wofi password prompt for new secured ones), on/off, disconnect |
@@ -148,6 +149,16 @@ get two lock screens. The session also locks before sleep.
     until reboot
   - these buttons need root, so they close the popup and ask for your password with `pkexec`
   - the data refreshes every 3 seconds while it's open
+- **Quick settings** (`SUPER + A` or the bar's settings icon), pinned to the right edge:
+  - **Tiles**: Wi-Fi, Do not disturb, Keep awake, Night light, Microphone, Power saver. Tiles
+    with an arrow open the matching detail popup.
+  - **Keep awake** holds a `systemd-inhibit` idle lock, which hypridle respects. It stays on after
+    the panel closes, until you turn it off.
+  - **Night light** runs `hyprsunset` at 4000K and needs `sudo pacman -S hyprsunset`.
+  - **Power saver** pins TLP's power-saver profile (password via `pkexec`); off goes back to Auto.
+  - Below the tiles: volume and brightness sliders, and a battery line that opens the battery
+    popup.
+  - While it's open, the volume, battery and panel data stay live (`<menu> open popup-quick`).
 - **Adding a popup**:
   1. Add a `popup-<name>` window to `eww.yuck`.
   2. Add `<name>` and its width to `POPUPS` / `WIDTH` in `bar-popup`.

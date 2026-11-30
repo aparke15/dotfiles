@@ -208,3 +208,77 @@
       (profile-btn :id "power-saver" :label "Saver"))
     (label :class "muted" :halign "start" :wrap true
            :text {battery.auto ? "Now ${battery.profile} · follows AC / battery" : "Pinned until reboot or Auto"})))
+
+;; ------------------------------------------------ quick settings (SUPER + A, bar button)
+;; data: ~/.local/bin/quick-menu (variable "qs") plus the audio and battery variables above
+(defvar qs '{"wifi_on": false, "wifi_name": "", "dnd": false, "awake": false, "night_ok": false, "night": false, "bright": 0}')
+
+(defwindow popup-quick
+  :geometry (geometry :width "400px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (quick-panel))
+
+;; a toggle tile. `more` (optional) opens that bar popup for details via the chevron.
+(defwidget tile [icon title sub on onclick ?more]
+  (box :class "tile ${on ? 'on' : ''}" :space-evenly false :hexpand true
+    (button :class "tile-main" :hexpand true :onclick onclick
+      (box :space-evenly false :spacing 10
+        (label :class "tile-icon" :text icon)
+        (box :orientation "v" :space-evenly false
+          (label :class "tile-title" :halign "start" :limit-width 14 :text title)
+          (label :class "tile-sub" :halign "start" :limit-width 16 :text sub))))
+    (button :class "tile-more" :visible {more != ""} :tooltip "More"
+            :onclick "~/.local/bin/bar-popup open ${more}"
+      "󰅂")))
+
+(defwidget quick-panel []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 12
+    (box :space-evenly false :spacing 6
+      (label :class "popup-title" :halign "start" :hexpand true :text "Quick settings")
+      (button :class "icon-btn" :tooltip "Lock"
+              :onclick "~/.local/bin/bar-popup close; loginctl lock-session" "󰌾")
+      (button :class "icon-btn power" :tooltip "Power menu"
+              :onclick "~/.local/bin/bar-popup close; ~/.local/bin/power-menu toggle" "󰐥"))
+
+    (box :class "tiles" :orientation "v" :space-evenly false :spacing 8
+      (box :space-evenly true :spacing 8
+        (tile :icon {qs.wifi_on ? "󰖩" : "󰖪"} :title "Wi-Fi"
+              :sub {!qs.wifi_on ? "Off" : qs.wifi_name == "" ? "Not connected" : qs.wifi_name}
+              :on {qs.wifi_on} :onclick "~/.local/bin/quick-menu wifi &" :more "wifi")
+        (tile :icon {qs.dnd ? "󰂛" : "󰂚"} :title "Do not disturb" :sub {qs.dnd ? "On" : "Off"}
+              :on {qs.dnd} :onclick "~/.local/bin/quick-menu dnd &" :more ""))
+      (box :space-evenly true :spacing 8
+        (tile :icon "󰅶" :title "Keep awake" :sub {qs.awake ? "No idle lock" : "Off"}
+              :on {qs.awake} :onclick "~/.local/bin/quick-menu awake &" :more "")
+        (tile :icon "󰖔" :title "Night light"
+              :sub {!qs.night_ok ? "Not installed" : qs.night ? "On" : "Off"}
+              :on {qs.night} :onclick "~/.local/bin/quick-menu night &" :more ""))
+      (box :space-evenly true :spacing 8
+        (tile :icon {audio.in.mute ? "󰍭" : "󰍬"} :title "Microphone" :sub {audio.in.mute ? "Muted" : "On"}
+              :on {!audio.in.mute} :onclick "~/.local/bin/quick-menu mic &" :more "audio")
+        (tile :icon "󰌪" :title "Power saver"
+              :sub {!battery.auto && battery.profile == "power-saver" ? "On" : "Off"}
+              :on {!battery.auto && battery.profile == "power-saver"}
+              :onclick "~/.local/bin/quick-menu saver &" :more "battery")))
+
+    (box :orientation "v" :space-evenly false :spacing 6
+      (box :space-evenly false :spacing 4
+        (box :hexpand true
+          (vol-line :icon {audio.out.mute ? "󰖁" : "󰕾"} :muted {audio.out.mute} :vol {audio.out.vol}
+                    :onmute "~/.local/bin/audio-menu mute out &"
+                    :onslide "pactl set-sink-volume @DEFAULT_SINK@ {}%"))
+        (button :class "tile-more" :tooltip "Sound" :onclick "~/.local/bin/bar-popup open audio" "󰅂"))
+      (box :class "vol-line" :space-evenly false :spacing 8
+        (label :class "mute-btn" :text "󰃠")
+        (scale :class "slider" :hexpand true :min 1 :max 101 :value {qs.bright}
+               :onchange "brightnessctl -q -n1 set {}%")
+        (label :class "pct" :width 40 :xalign 1 :text "${qs.bright}%")
+        (box :width 24)))
+
+    (button :class "summary" :onclick "~/.local/bin/bar-popup open battery"
+      (box :space-evenly false :spacing 10
+        (label :class "summary-icon" :text {battery.ac ? "󰚥" : "󰁹"})
+        (label :halign "start" :hexpand true :limit-width 38 :text "${battery.pct}% · ${battery.status}")
+        (label :class "muted" :text "󰅂")))))

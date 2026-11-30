@@ -194,3 +194,39 @@ $red: #fb4934;
   &:hover { color: $fg; }
   &.on { background-color: $yellow; color: $bg; font-weight: bold; }
 }
+
+// ---------------------------------------------------------------- quick settings
+.icon-btn.power { color: $red; }
+
+.tile {
+  border-radius: 12px;
+  background-color: $bg1;
+  color: $fg;
+  &.on { background-color: $yellow; color: $bg; }
+  &.on .tile-sub { color: rgba(29, 32, 33, 0.75); }
+}
+
+.tile-main {
+  padding: 10px 12px;
+  border-radius: 12px;
+  &:hover { background-color: rgba(235, 219, 178, 0.08); }
+}
+
+.tile-icon { font-size: 20px; }
+.tile-title { font-weight: bold; font-size: 12px; }
+.tile-sub { font-size: 11px; color: $gray; }
+
+.tile-more {
+  padding: 0 10px;
+  border-radius: 0 12px 12px 0;
+  font-size: 14px;
+  &:hover { background-color: rgba(235, 219, 178, 0.08); }
+}
+
+.summary {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background-color: rgba(60, 56, 54, 0.6);
+  &:hover { background-color: $bg1; }
+  .summary-icon { font-size: 16px; color: $yellow; }
+}

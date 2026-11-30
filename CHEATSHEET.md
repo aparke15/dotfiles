@@ -42,6 +42,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 |---|---|
 | `SUPER + Escape` | lock |
 | `SUPER + SHIFT + P` | power menu (also the red button at the right end of the bar) |
+| `SUPER + A` | quick settings: wifi, do not disturb, keep awake, night light, mic, sliders |
 | `SUPER + N` | notification panel (has a brightness slider) |
 | `SUPER + SHIFT + N` | do not disturb on/off |
 | `SUPER + V` | clipboard history (pick to copy) |
@@ -82,6 +83,7 @@ Hover any module for details.
 | battery | battery menu: both batteries, charge limit, power profile | | | |
 | brightness | panel with slider | | | brightness |
 | clock | GNOME Calendar | month / year view | back to today | change month |
+| settings icon | quick settings | | | |
 | power (red) | power menu | | | |
 
 Menus that drop down from the bar close with `Esc` or a click anywhere else.
@@ -125,6 +127,7 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | connect to wifi | click the wifi icon and pick a network (or run `nmtui`) |
 | change audio output / input | click the volume icon and pick a device |
 | charge to 100% for a trip | battery icon → **Charge to 100%** (back to 80% after reboot or **Restore limit**) |
+| stop the screen locking (presentation, download) | `SUPER + A` → **Keep awake** (turn it off after) |
 | save battery / go faster | battery icon → power profile **Saver** / **Perf** (**Auto** to go back) |
 | change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
 | set up a new monitor layout | `hyprctl monitors` for names, then edit `~/.config/kanshi/config` |

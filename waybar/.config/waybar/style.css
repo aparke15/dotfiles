@@ -44,6 +44,7 @@ window#waybar {
 #tray,
 #custom-swaync,
 #custom-cliphist,
+#custom-quick,
 #custom-power {
   padding: 0 16px 0px 8px;
   margin: 0 3px;
@@ -66,6 +67,7 @@ window#waybar {
 #network:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
+#custom-quick:hover,
 #custom-power:hover {
   background: rgba(80, 73, 69, 0.85);
 }

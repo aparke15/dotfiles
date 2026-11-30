@@ -250,6 +250,7 @@ hl.bind("SUPER + Return", exec(terminal))
 hl.bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"))
 hl.bind("SUPER + E",      exec("nautilus"))
 hl.bind("SUPER + Tab", function() hl.plugin.overview.toggle() end) -- workspace overview
+hl.bind("SUPER + A",   exec("~/.local/bin/bar-popup toggle quick"))   -- quick settings panel
 hl.bind("SUPER + Escape", exec("loginctl lock-session")) -- via hypridle's lock_cmd (no double locks)
 hl.bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle")) -- eww menu (wofi if eww is missing)
 
@@ -268,7 +269,8 @@ end)
 -- while a bar popup (eww menu under a waybar module) is open: Esc closes it.
 -- every other key still reaches the focused app.
 hl.define_submap("popup", function()
-    hl.bind("Escape", exec("~/.local/bin/bar-popup close"))
+    hl.bind("Escape",    exec("~/.local/bin/bar-popup close"))
+    hl.bind("SUPER + A", exec("~/.local/bin/bar-popup close"))   -- same key toggles the panel shut
 end)
 
 ------------------------------

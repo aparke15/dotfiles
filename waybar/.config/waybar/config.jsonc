@@ -13,6 +13,7 @@
     "battery",
     "backlight",
     "clock",
+    "custom/quick",
     "custom/power"
   ],
 
@@ -135,6 +136,14 @@
     "tooltip": true,
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
+  },
+
+  // quick settings panel (eww; also SUPER + A)
+  "custom/quick": {
+    "format": "󰒓",
+    "tooltip": true,
+    "tooltip-format": "Quick settings (SUPER + A)",
+    "on-click": "~/.local/bin/bar-popup toggle quick"
   },
 
   // power menu (eww; falls back to wofi if eww isn't installed)

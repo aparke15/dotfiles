@@ -2,7 +2,8 @@
 """Data and actions for the eww volume popup (opened by bar-popup).
 
   audio-menu refresh          push current state to eww (variable "audio")
-  audio-menu open             follow PipeWire changes while the popup is open (live sliders)
+  audio-menu open [window]    follow PipeWire changes while that eww window is open (live sliders;
+                              default popup-audio, the quick settings panel passes popup-quick)
   audio-menu out <idx>        make output <idx> (from the last refresh) the default
   audio-menu in <idx>         make input <idx> the default
   audio-menu mute out|in      toggle mute on the default output / input
@@ -120,12 +121,12 @@ def refresh():
     subprocess.run(["eww", "update", f"audio={json.dumps(s)}"], capture_output=True)
 
 
-def popup_open():
+def popup_open(window="popup-audio"):
     r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True)
-    return any(line.startswith("popup-audio:") for line in r.stdout.splitlines())
+    return any(line.startswith(f"{window}:") for line in r.stdout.splitlines())
 
 
-def follow():
+def follow(window="popup-audio"):
     """refresh on PipeWire changes until the popup closes (debounced so slider drags stay smooth)."""
     try:  # only one follower at a time
         with open(PIDFILE) as f:
@@ -151,7 +152,7 @@ def follow():
                 pending = False
             if time.monotonic() - last_check > 1:
                 last_check = time.monotonic()
-                if not popup_open():
+                if not popup_open(window):
                     break
     finally:
         proc.terminate()
@@ -179,7 +180,7 @@ def main():
     if cmd == "refresh":
         refresh()
     elif cmd == "open":
-        follow()
+        follow(args[0] if args else "popup-audio")
     elif cmd in ("out", "in") and args:
         pick(cmd, args[0])
     elif cmd == "mute" and args:

@@ -9,8 +9,9 @@
 # background for anything slow (like a wifi rescan).
 set -euo pipefail
 
-POPUPS=(wifi audio battery)         # every popup window, for close/exclusivity
-declare -A WIDTH=([wifi]=360 [audio]=360 [battery]=360)   # popup widths in px (must match eww.yuck)
+POPUPS=(wifi audio battery quick)   # every popup window, for close/exclusivity
+declare -A WIDTH=([wifi]=360 [audio]=360 [battery]=360 [quick]=400)   # px, must match eww.yuck
+RIGHT=(quick)                       # popups pinned to the right edge instead of under the cursor
 GAP=6                               # space between the bar and the popup
 
 command -v eww >/dev/null || { notify-send "bar-popup" "eww isn't installed"; exit 1; }
@@ -43,6 +44,7 @@ open_popup() {
   mx="$(jq -r .x <<<"$mon")"
   mw="$(jq -r '(.width / .scale) | floor' <<<"$mon")"
   x=$(( cx - mx - w / 2 ))
+  [[ " ${RIGHT[*]} " == *" $name "* ]] && x=$(( mw - w ))
   (( x < 8 )) && x=8
   (( x > mw - w - 8 )) && x=$(( mw - w - 8 ))
 

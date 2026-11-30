@@ -75,6 +75,7 @@ aur_pkgs=(
   brave-bin
   visual-studio-code-bin
   ttf-firacode-nerd
+  eww               # widgets (power menu)
 )
 
 # only install AUR packages that are missing: --needed would also upgrade outdated ones,

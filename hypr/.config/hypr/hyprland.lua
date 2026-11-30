@@ -182,9 +182,10 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprpaper")
     hl.exec_cmd("hypridle --verbose")
 
-    -- essentials: bar, notifications, displays
+    -- essentials: bar, notifications, widgets, displays
     hl.exec_cmd("waybar")
     hl.exec_cmd("swaync")
+    hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
     -- hl.exec_cmd("sh -lc 'sleep 1; /home/aaron/.local/bin/wallpaper-apply'")
 
@@ -250,7 +251,19 @@ hl.bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"))
 hl.bind("SUPER + E",      exec("nautilus"))
 hl.bind("SUPER + Tab", function() hl.plugin.overview.toggle() end) -- workspace overview
 hl.bind("SUPER + Escape", exec("loginctl lock-session")) -- via hypridle's lock_cmd (no double locks)
-hl.bind("SUPER + SHIFT + P", exec("wofi-power"))
+hl.bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle")) -- eww menu (wofi if eww is missing)
+
+-- keys while the power menu is open (power-menu enters/leaves this submap)
+hl.define_submap("power", function()
+    local pm = "~/.local/bin/power-menu "
+    hl.bind("L",                 exec(pm .. "lock"))
+    hl.bind("S",                 exec(pm .. "suspend"))
+    hl.bind("E",                 exec(pm .. "logout"))   -- E/R/P: press twice to confirm
+    hl.bind("R",                 exec(pm .. "reboot"))
+    hl.bind("P",                 exec(pm .. "poweroff"))
+    hl.bind("Escape",            exec(pm .. "close"))
+    hl.bind("SUPER + SHIFT + P", exec(pm .. "close"))
+end)
 
 ------------------------------
 -- window management

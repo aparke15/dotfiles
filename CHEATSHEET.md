@@ -41,7 +41,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 | Keys | Does |
 |---|---|
 | `SUPER + Escape` | lock |
-| `SUPER + SHIFT + P` | power menu: lock / suspend / reboot / poweroff |
+| `SUPER + SHIFT + P` | power menu (also the red button at the right end of the bar) |
 | `SUPER + N` | notification panel (has a brightness slider) |
 | `SUPER + SHIFT + N` | do not disturb on/off |
 | `SUPER + V` | clipboard history (pick to copy) |
@@ -51,6 +51,22 @@ Scrolling is traditional (content moves opposite to your fingers).
 | `SUPER + SHIFT + B` | re-apply wallpaper |
 | `SUPER + SHIFT + C` | reload Hyprland config |
 | volume / mute / mic / brightness / media keys | work as labelled (volume stops at 100%, brightness at 1%) |
+
+## Power menu
+
+Open with `SUPER + SHIFT + P` or the bar's power button. Close with `Esc`, the same keys again, or
+a click outside it.
+
+| Key | Does |
+|---|---|
+| `L` | lock |
+| `S` | suspend |
+| `E` | log out (press twice) |
+| `R` | reboot (press twice) |
+| `P` | power off (press twice) |
+
+Clicking works the same way: log out, reboot and power off turn red on the first click and run
+on the second.
 
 ## Top bar (waybar)
 
@@ -66,6 +82,7 @@ Hover any module for details.
 | battery | | | | |
 | brightness | panel with slider | | | brightness |
 | clock | GNOME Calendar | month / year view | back to today | change month |
+| power (red) | power menu | | | |
 
 ## Terminal (kitty)
 

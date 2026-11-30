@@ -55,7 +55,8 @@ Each can also be run on its own:
 | `hypr` | `~/.config/hypr/` | `hyprland.lua` (the live config, Lua format), `hypridle.conf`, `hyprlock.conf`, `hyprpaper.conf` |
 | `waybar` | `~/.config/waybar/` | top bar; every module has hover info and click/scroll actions |
 | `swaync` | `~/.config/swaync/` | notification daemon + panel (with a brightness slider) |
-| `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history and power |
+| `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history |
+| `eww` | `~/.config/eww/` | widgets: the power menu (`eww.yuck` layout, `eww.scss` gruvbox styles) |
 | `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml`, `~/.config/zsh/` | see [Shell](#shell) |
@@ -78,13 +79,14 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
-| `wofi-power` | `SUPER + SHIFT + P` | lock / suspend / reboot / poweroff menu |
+| `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
+| `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
 | `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
 
 ## How the desktop fits together
 
 **At login** `hyprland.lua` starts: polkit agent, desktop portals, hyprpaper, hypridle, waybar,
-swaync, kanshi, clipboard history (`wl-paste --watch cliphist store`), and the post-update health
+swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist store`), and the post-update health
 check. It also loads the Hyprspace plugin.
 
 **Idle** (`hypridle.conf`):
@@ -98,6 +100,18 @@ check. It also loads the Hyprspace plugin.
 
 Locking always goes through `loginctl lock-session`, and the lock command is guarded, so you never
 get two lock screens. The session also locks before sleep.
+
+**Power menu** (eww):
+
+- `power-menu` opens it on the focused monitor and switches Hyprland into a `power` submap, so
+  `L` / `S` / `E` / `R` / `P` / `Esc` work while it's open. Normal keybinds are off until it closes.
+- Log out, reboot and power off need a second press. The first press sets the eww variable
+  `confirm`, which turns the button red.
+- To add more widgets, define windows in `eww/.config/eww/eww.yuck` and open them with
+  `eww open <name>`.
+
+**PATH**: greetd starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds `~/.local/bin`
+itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.
 
 **Wallpaper**: `~/Pictures/wallpapers/current.jpg` on every monitor (`hyprpaper.conf`, also the
 lock screen background). Replace the file, then press `SUPER + SHIFT + B`.

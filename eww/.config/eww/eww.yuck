@@ -1,0 +1,35 @@
+;; eww widgets. opened/closed by ~/.local/bin/power-menu (SUPER + SHIFT + P, waybar power button)
+
+;; ---------------------------------------------------------------- power menu
+;; logout/reboot/poweroff need a second click (or key press) to confirm:
+;; the first one sets `confirm` to that action and the button turns red.
+(defvar confirm "")
+
+(defwindow powermenu
+  :geometry (geometry :width "100%" :height "100%" :anchor "center")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (powermenu))
+
+(defwidget powermenu []
+  ;; clicking the dimmed backdrop closes the menu
+  (eventbox :class "backdrop" :hexpand true :vexpand true :onclick "~/.local/bin/power-menu close"
+    (box :hexpand true :vexpand true
+      (box :class "menu" :orientation "v" :halign "center" :valign "center" :space-evenly false
+        (box :orientation "h" :spacing 14 :space-evenly true
+          (pbutton :action "lock"     :icon "󰌾" :label "Lock"      :key "L")
+          (pbutton :action "suspend"  :icon "󰒲" :label "Suspend"   :key "S")
+          (pbutton :action "logout"   :icon "󰍃" :label "Log out"   :key "E")
+          (pbutton :action "reboot"   :icon "󰜉" :label "Reboot"    :key "R")
+          (pbutton :action "poweroff" :icon "󰐥" :label "Power off" :key "P"))
+        (label :class "hint"
+               :text {confirm == "" ? "Esc to cancel" : "press again to confirm · Esc to cancel"})))))
+
+(defwidget pbutton [action icon label key]
+  (button :class "pbtn ${confirm == action ? 'confirm' : ''}"
+          :onclick "~/.local/bin/power-menu ${action}"
+    (box :orientation "v" :spacing 4 :space-evenly false
+      (label :class "icon" :text icon)
+      (label :class "name" :text {confirm == action ? "Confirm?" : label})
+      (label :class "key"  :text key))))

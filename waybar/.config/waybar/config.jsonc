@@ -12,7 +12,8 @@
     "network",
     "battery",
     "backlight",
-    "clock"
+    "clock",
+    "custom/power"
   ],
 
   // scroll on the workspace strip to move between workspaces
@@ -133,6 +134,14 @@
     "tooltip": true,
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
+  },
+
+  // power menu (eww; falls back to wofi if eww isn't installed)
+  "custom/power": {
+    "format": "󰐥",
+    "tooltip": true,
+    "tooltip-format": "Power menu\nlock · suspend · log out · reboot · power off",
+    "on-click": "~/.local/bin/power-menu toggle"
   },
 
   // left: pick from history | right: delete one entry | middle: wipe all

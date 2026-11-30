@@ -43,7 +43,8 @@ window#waybar {
 #memory,
 #tray,
 #custom-swaync,
-#custom-cliphist {
+#custom-cliphist,
+#custom-power {
   padding: 0 16px 0px 8px;
   margin: 0 3px;
   background: rgba(46, 46, 46, 0.6);
@@ -64,7 +65,8 @@ window#waybar {
 #pulseaudio:hover,
 #network:hover,
 #custom-swaync:hover,
-#custom-cliphist:hover {
+#custom-cliphist:hover,
+#custom-power:hover {
   background: rgba(80, 73, 69, 0.85);
 }
 
@@ -98,3 +100,4 @@ tooltip label {
   margin: 0;
   background: transparent;
 }
+#custom-power { color: #fb4934; }

@@ -240,16 +240,22 @@ hl.bind("SUPER + Return", exec(terminal))
 hl.bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"))
 hl.bind("SUPER + E",      exec("nautilus"))
 hl.bind("SUPER + Tab", function() hl.plugin.overview.toggle() end) -- workspace overview
-hl.bind("SUPER + Escape", exec("hyprlock"))
+hl.bind("SUPER + Escape", exec("loginctl lock-session")) -- via hypridle's lock_cmd (no double locks)
 hl.bind("SUPER + SHIFT + P", exec("wofi-power"))
 
 ------------------------------
 -- window management
 ------------------------------
--- kill, float toggle, split toggle
-hl.bind("SUPER + Q",     hl.dsp.window.close())
-hl.bind("SUPER + F",     hl.dsp.window.float({ action = "toggle" }))
-hl.bind("SUPER + Space", hl.dsp.layout("togglesplit"))
+-- kill, float toggle, fullscreen / maximize, split toggle
+hl.bind("SUPER + Q",         hl.dsp.window.close())
+hl.bind("SUPER + F",         hl.dsp.window.float({ action = "toggle" }))
+hl.bind("SUPER + SHIFT + F", hl.dsp.window.fullscreen())                        -- true fullscreen
+hl.bind("SUPER + M",         hl.dsp.window.fullscreen({ mode = "maximized" }))  -- fill screen, keep bar
+hl.bind("SUPER + Space",     hl.dsp.layout("togglesplit"))
+
+-- scratchpad: a hidden workspace that drops over the current one
+hl.bind("SUPER + grave",         hl.dsp.workspace.toggle_special("scratch"))
+hl.bind("SUPER + SHIFT + grave", hl.dsp.window.move({ workspace = "special:scratch", follow = false }))
 
 -- focus movement / move windows (vim-like h/j/k/l)
 local dirs = { H = "left", J = "down", K = "up", L = "right" }

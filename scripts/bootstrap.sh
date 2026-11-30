@@ -72,6 +72,9 @@ paru -S --needed --noconfirm "${aur_pkgs[@]}"
 # stow user config
 "$(dirname "$0")/stow.sh"
 
+# battery care, zram swap, pacman cache cleanup, fwupd
+"$(dirname "$0")/system-setup.sh"
+
 systemctl --user restart xdg-desktop-portal xdg-desktop-portal-hyprland || true
 
 echo "done. relog for environment.d, select hyprland session."

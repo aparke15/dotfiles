@@ -10,7 +10,24 @@ Each top-level folder is a stow package that mirrors `$HOME`, except `etc/`, whi
 ./scripts/stow.sh            # just (re)stow the $HOME packages
 sudo ./scripts/stow-etc.sh   # stow etc/ into / (greetd config)
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (needs CURSOR_ASSET_URL, see the script)
+./scripts/system-setup.sh    # battery care, zram swap, pacman cache cleanup, fwupd (needs sudo)
 ```
+
+## System config (`system/`)
+
+`system/` holds files for `/etc` that `system-setup.sh` **copies** into place rather than
+stowing. `/home` is a separate volume, and some of these are read at boot before it's mounted,
+so a symlink into this repo would point at nothing. After editing one, re-run
+`./scripts/system-setup.sh`.
+
+- **TLP** (`tlp.d/10-battery-care.conf`): power saving, and both batteries charge only between
+  75% and 80% to slow wear. For a full charge before a trip, run `sudo tlp fullcharge`. The
+  limits come back on the next boot.
+- **zram** (`systemd/zram-generator.conf`, `sysctl.d/99-vm-zram-parameters.conf`): compressed
+  swap in RAM, half of RAM up to 8 GiB. There's no disk swap on this machine.
+- **paccache.timer**: trims the pacman package cache weekly, keeping the last 3 versions.
+- **fwupd**: BIOS / Thunderbolt firmware from Lenovo via LVFS. Check with
+  `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`.
 
 ## Hyprspace (workspace overview plugin)
 

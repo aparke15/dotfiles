@@ -230,3 +230,24 @@ $red: #fb4934;
   &:hover { background-color: $bg1; }
   .summary-icon { font-size: 16px; color: $yellow; }
 }
+
+// ---------------------------------------------------------------- keybind overlay
+.kb-panel {
+  background-color: $bg;
+  border: 1px solid rgba(250, 189, 47, 0.35);
+  border-radius: 16px;
+  padding: 24px 30px 28px 30px;
+  color: $fg;
+}
+
+.kb-title { font-size: 18px; font-weight: bold; }
+.kb-group { color: $yellow; font-weight: bold; font-size: 13px; }
+.kb-label { font-size: 13px; }
+
+.kbd {
+  font-size: 12px;
+  color: $fg;
+  background-color: $bg1;
+  border-radius: 6px;
+  padding: 3px 8px;
+}

@@ -237,6 +237,8 @@
   (box :class "popup" :orientation "v" :space-evenly false :spacing 12
     (box :space-evenly false :spacing 6
       (label :class "popup-title" :halign "start" :hexpand true :text "Quick settings")
+      (button :class "icon-btn" :tooltip "Keybinds (SUPER + /)"
+              :onclick "~/.local/bin/bar-popup close; ~/.local/bin/keybinds-menu toggle" "󰌌")
       (button :class "icon-btn" :tooltip "Lock"
               :onclick "~/.local/bin/bar-popup close; loginctl lock-session" "󰌾")
       (button :class "icon-btn power" :tooltip "Power menu"
@@ -282,3 +284,30 @@
         (label :class "summary-icon" :text {battery.ac ? "󰚥" : "󰁹"})
         (label :halign "start" :hexpand true :limit-width 38 :text "${battery.pct}% · ${battery.status}")
         (label :class "muted" :text "󰅂")))))
+
+;; ---------------------------------------------------------------- keybind overlay (SUPER + /)
+;; data: ~/.local/bin/keybinds-menu, read live from the descriptions in hyprland.lua
+(defvar keybinds '[]')
+
+(defwindow keybinds
+  :geometry (geometry :width "100%" :height "100%" :anchor "center")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (eventbox :class "backdrop" :hexpand true :vexpand true :onclick "~/.local/bin/keybinds-menu close"
+    (box :hexpand true :vexpand true
+      (box :class "kb-panel" :orientation "v" :halign "center" :valign "center" :space-evenly false :spacing 16
+        (box :space-evenly false
+          (label :class "kb-title" :halign "start" :hexpand true :text "Keybinds")
+          (label :class "muted" :text "SUPER is the Windows / logo key · Esc or SUPER + / to close"))
+        (box :space-evenly false :spacing 36
+          (for col in keybinds
+            (box :orientation "v" :space-evenly false :spacing 18 :valign "start"
+              (for g in col
+                (box :orientation "v" :space-evenly false :spacing 6
+                  (label :class "kb-group" :halign "start" :text {g.name})
+                  (box :orientation "v" :space-evenly false :spacing 5
+                    (for r in {g.rows}
+                      (box :space-evenly false :spacing 12
+                        (label :class "kbd" :width 190 :xalign 0 :text {r.keys})
+                        (label :class "kb-label" :halign "start" :text {r.label})))))))))))))

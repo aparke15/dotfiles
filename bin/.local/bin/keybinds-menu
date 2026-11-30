@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Keybind overlay (SUPER + /): every bind, grouped, read live from Hyprland.
+
+  keybinds-menu [toggle]   open, or close if open
+  keybinds-menu close
+
+Binds are labelled in hyprland.lua with a "Group|what it does" description. Binds that share a
+description are merged into one row (SUPER + 1-9). Submap binds (keys that only work while a
+menu is open) are left out. Touchpad gestures aren't binds, so they're listed here.
+"""
+import json
+import subprocess
+import sys
+
+WINDOW = "keybinds"
+GROUP_ORDER = ["Apps", "Windows", "Workspaces", "System", "Screenshots", "Media keys", "Touchpad"]
+COLUMNS = 3
+GESTURES = [  # keep in sync with hl.gesture() in hyprland.lua
+    ("3 fingers ← →", "Previous / next workspace"),
+    ("3 fingers ↑ ↓", "Open / close the overview"),
+]
+
+MODS = [(64, "SUPER"), (4, "CTRL"), (8, "ALT"), (1, "SHIFT")]
+KEY_NAMES = {
+    "Return": "Enter", "Escape": "Esc", "grave": "`", "slash": "/", "Space": "Space", "Tab": "Tab",
+    "mouse:272": "left drag", "mouse:273": "right drag",
+    "XF86AudioRaiseVolume": "Vol+", "XF86AudioLowerVolume": "Vol−", "XF86AudioMute": "Mute",
+    "XF86AudioMicMute": "Mic mute", "XF86MonBrightnessUp": "Bright+", "XF86MonBrightnessDown": "Bright−",
+    "XF86AudioPlay": "Play", "XF86AudioPrev": "Prev", "XF86AudioNext": "Next",
+}
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def mods(mask):
+    return [name for bit, name in MODS if mask & bit]
+
+
+def merge_keys(keys):
+    """['1'..'9'] -> '1–9'; otherwise join with spaces (or ' / ' for named keys)."""
+    if len(keys) > 2 and all(k.isdigit() and len(k) == 1 for k in keys):
+        nums = sorted(int(k) for k in keys)
+        if nums == list(range(nums[0], nums[-1] + 1)):
+            return f"{nums[0]}–{nums[-1]}"
+    sep = " " if all(len(k) == 1 for k in keys) else " / "
+    return sep.join(keys)
+
+
+def data():
+    binds = json.loads(run("hyprctl", "binds", "-j").stdout or "[]")
+    rows = {}  # (group, label, modmask) -> keys, in config order
+    for b in binds:
+        if b.get("submap") or not b.get("description"):
+            continue
+        group, _, label = b["description"].partition("|")
+        if not label:
+            group, label = "Other", group
+        rows.setdefault((group, label, b["modmask"]), []).append(KEY_NAMES.get(b["key"], b["key"]))
+
+    groups = {}
+    for (group, label, mask), keys in rows.items():
+        combo = " + ".join(mods(mask) + [merge_keys(keys)])
+        groups.setdefault(group, []).append({"keys": combo, "label": label})
+    groups["Touchpad"] = [{"keys": k, "label": l} for k, l in GESTURES]
+
+    ordered = [g for g in GROUP_ORDER if g in groups] + sorted(g for g in groups if g not in GROUP_ORDER)
+    # spread groups over columns, balancing by number of rows (each group header counts as 2)
+    cols = [[] for _ in range(COLUMNS)]
+    heights = [0] * COLUMNS
+    for g in ordered:
+        i = heights.index(min(heights))
+        cols[i].append({"name": g, "rows": groups[g]})
+        heights[i] += len(groups[g]) + 2
+    return cols
+
+
+def is_open():
+    return any(l.startswith(f"{WINDOW}:") for l in run("eww", "active-windows").stdout.splitlines())
+
+
+def open_overlay():
+    run("eww", "update", f"keybinds={json.dumps(data())}")
+    focused = json.loads(run("hyprctl", "monitors", "-j").stdout or "[]")
+    focused.sort(key=lambda m: m["id"])
+    screen = next((i for i, m in enumerate(focused) if m.get("focused")), 0)
+    run("eww", "open", WINDOW, "--screen", str(screen))
+    run("hyprctl", "dispatch", 'hl.dsp.submap("keybinds")')
+
+
+def close_overlay():
+    run("eww", "close", WINDOW)
+    run("hyprctl", "dispatch", 'hl.dsp.submap("reset")')
+
+
+def main():
+    if run("eww", "ping").returncode != 0:
+        subprocess.Popen(["eww", "daemon"])
+        for _ in range(50):
+            if run("eww", "ping").returncode == 0:
+                break
+            subprocess.run(["sleep", "0.1"])
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if cmd == "toggle":
+        close_overlay() if is_open() else open_overlay()
+    elif cmd == "close":
+        close_overlay()
+    elif cmd == "json":
+        print(json.dumps(data(), indent=1, ensure_ascii=False))
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

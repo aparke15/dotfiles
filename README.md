@@ -81,6 +81,7 @@ Scripts in `bin/.local/bin/`:
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
+| `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
@@ -164,6 +165,20 @@ get two lock screens. The session also locks before sleep.
   2. Add `<name>` and its width to `POPUPS` / `WIDTH` in `bar-popup`.
   3. Optionally add a `<name>-menu` script.
   4. Point the waybar module's `on-click` at `bar-popup toggle <name>`.
+
+**Keybind overlay** (`SUPER + /`, or the keyboard icon in quick settings):
+
+- A full-screen list of every keybind, grouped. Close it with `Esc`, `SUPER + /` again, or a click.
+- It's built live from `hyprctl binds`, so it can't drift from the config. Every bind in
+  `hyprland.lua` goes through a small `bind(keys, action, "Group|what it does")` helper that sets
+  Hyprland's bind description.
+- Binds that share a description become one row (`SUPER + 1–9`, `SUPER + H J K L`).
+- Submap keys (the ones that only work while a menu is open) are left out. Touchpad gestures
+  aren't binds, so `keybinds-menu` lists them itself: keep its `GESTURES` in sync with
+  `hl.gesture()`.
+- **Adding a keybind**: use `bind(...)` with a `"Group|label"` description, and it shows up in the
+  overlay automatically. A new group name gets its own section; add it to `GROUP_ORDER` in
+  `keybinds-menu` to control where it goes.
 
 **PATH**: greetd starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds `~/.local/bin`
 itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.

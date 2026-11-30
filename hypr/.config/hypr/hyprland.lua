@@ -205,55 +205,91 @@ local exec     = hl.dsp.exec_cmd
 
 --                             !!KEYBINDS!!                             --
 --------------------------------------------------------------------------
+-- every bind gets a "Group|what it does" description: SUPER + / shows them all
+-- (~/.local/bin/keybinds-menu reads them live from hyprctl). binds sharing a description
+-- are shown as one row, e.g. SUPER + 1-9.
+local function bind(keys, action, desc, opts)
+    opts = opts or {}
+    opts.description = desc
+    hl.bind(keys, action, opts)
+end
 
--- reload hyprland
-hl.bind("SUPER + SHIFT + C", exec("hyprctl reload"))
--- reapply wallpaper
-hl.bind("SUPER + SHIFT + B", exec("/home/aaron/.local/bin/wallpaper-apply"))
+------------------------------
+-- apps
+------------------------------
+bind("SUPER + Return", exec(terminal),                     "Apps|Terminal")
+bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"),   "Apps|App launcher")
+bind("SUPER + E",      exec("nautilus"),                   "Apps|Files")
+bind("SUPER + V",      exec("cliphist list | wofi --dmenu | cliphist decode | wl-copy"), "Apps|Clipboard history")
+
+------------------------------
+-- windows
+------------------------------
+bind("SUPER + Q",         hl.dsp.window.close(),                            "Windows|Close window")
+bind("SUPER + F",         hl.dsp.window.float({ action = "toggle" }),       "Windows|Float / tile")
+bind("SUPER + SHIFT + F", hl.dsp.window.fullscreen(),                       "Windows|Fullscreen")
+bind("SUPER + M",         hl.dsp.window.fullscreen({ mode = "maximized" }), "Windows|Maximize (keep the bar)")
+bind("SUPER + Space",     hl.dsp.layout("togglesplit"),                     "Windows|Flip split direction")
+
+-- focus / move windows, vim-style h/j/k/l (ipairs keeps the order for the overlay)
+for _, d in ipairs({ { "H", "left" }, { "J", "down" }, { "K", "up" }, { "L", "right" } }) do
+    bind("SUPER + " .. d[1],         hl.dsp.focus({ direction = d[2] }),       "Windows|Focus left / down / up / right")
+    bind("SUPER + SHIFT + " .. d[1], hl.dsp.window.move({ direction = d[2] }), "Windows|Move window left / down / up / right")
+end
+
+-- mouse-drag move/resize with super
+bind("SUPER + mouse:272", hl.dsp.window.drag(),   "Windows|Move window with the mouse",   { mouse = true })
+bind("SUPER + mouse:273", hl.dsp.window.resize(), "Windows|Resize window with the mouse", { mouse = true })
+
+------------------------------
+-- workspaces
+------------------------------
+for i = 1, 9 do
+    bind("SUPER + " .. i,         hl.dsp.focus({ workspace = i }),       "Workspaces|Go to workspace")
+    bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }), "Workspaces|Move window to workspace")
+end
+bind("SUPER + Tab", function() hl.plugin.overview.toggle() end, "Workspaces|Overview of all workspaces")
+
+-- scratchpad: a hidden workspace that drops over the current one
+bind("SUPER + grave",         hl.dsp.workspace.toggle_special("scratch"),                             "Workspaces|Show / hide scratchpad")
+bind("SUPER + SHIFT + grave", hl.dsp.window.move({ workspace = "special:scratch", follow = false }), "Workspaces|Send window to scratchpad")
+
+------------------------------
+-- system
+------------------------------
+bind("SUPER + A",         exec("~/.local/bin/bar-popup toggle quick"), "System|Quick settings")
+bind("SUPER + N",         exec("swaync-client -t -sw"),                "System|Notifications")
+bind("SUPER + SHIFT + N", exec("swaync-client -d"),                    "System|Do not disturb")
+bind("SUPER + Escape",    exec("loginctl lock-session"),               "System|Lock") -- via hypridle's lock_cmd
+bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle"),      "System|Power menu") -- wofi if eww is missing
+bind("SUPER + slash",     exec("~/.local/bin/keybinds-menu toggle"),   "System|Show these keybinds")
+bind("SUPER + SHIFT + B", exec("/home/aaron/.local/bin/wallpaper-apply"), "System|Re-apply wallpaper")
+bind("SUPER + SHIFT + C", exec("hyprctl reload"),                      "System|Reload Hyprland config")
 
 ------------------------------
 -- screenshots (hyprshot)
 ------------------------------
-hl.bind("SUPER + S",         exec("hyprshot -m region -o ~/Pictures")) -- region to file
-hl.bind("SUPER + SHIFT + S", exec("hyprshot -m window -o ~/Pictures")) -- window to file
-hl.bind("SUPER + C",         exec("hyprshot -m region -c"))            -- region to clipboard
-
-------------------------------
--- clipboard history (cliphist + wofi)
-------------------------------
-hl.bind("SUPER + V", exec("cliphist list | wofi --dmenu | cliphist decode | wl-copy"))
+bind("SUPER + S",         exec("hyprshot -m region -o ~/Pictures"), "Screenshots|Region to ~/Pictures")
+bind("SUPER + SHIFT + S", exec("hyprshot -m window -o ~/Pictures"), "Screenshots|Window to ~/Pictures")
+bind("SUPER + C",         exec("hyprshot -m region -c"),            "Screenshots|Region to clipboard")
 
 ------------------------------
 -- volume / mic / brightness / media keys
 ------------------------------
 -- pipewire via wpctl; brightnessctl for backlight; playerctl for media
-hl.bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+")) -- cap at 100%, like waybar
-hl.bind("XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"))
-hl.bind("XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
-hl.bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"))
-hl.bind("XF86MonBrightnessUp",   exec("brightnessctl -q set 5%+"))
-hl.bind("XF86MonBrightnessDown", exec("brightnessctl -q -n1 set 5%-")) -- -n1: never fully black
-hl.bind("XF86AudioNext",         exec("playerctl next"))
-hl.bind("XF86AudioPrev",         exec("playerctl previous"))
-hl.bind("XF86AudioPlay",         exec("playerctl play-pause"))
+bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), "Media keys|Volume up / down") -- cap at 100%, like waybar
+bind("XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      "Media keys|Volume up / down")
+bind("XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     "Media keys|Mute")
+bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   "Media keys|Mute microphone")
+bind("XF86MonBrightnessUp",   exec("brightnessctl -q set 5%+"),                       "Media keys|Brightness up / down")
+bind("XF86MonBrightnessDown", exec("brightnessctl -q -n1 set 5%-"),                   "Media keys|Brightness up / down") -- -n1: never fully black
+bind("XF86AudioPlay",         exec("playerctl play-pause"),                           "Media keys|Play / pause")
+bind("XF86AudioPrev",         exec("playerctl previous"),                             "Media keys|Previous / next track")
+bind("XF86AudioNext",         exec("playerctl next"),                                 "Media keys|Previous / next track")
 
 ------------------------------
--- swaync (notification center) quick keys
+-- submaps (temporary key sets while a menu is open; not shown in the overlay)
 ------------------------------
-hl.bind("SUPER + N",         exec("swaync-client -t -sw")) -- toggle panel
-hl.bind("SUPER + SHIFT + N", exec("swaync-client -d"))     -- toggle do-not-disturb
-
-------------------------------
--- app launchers
-------------------------------
-hl.bind("SUPER + Return", exec(terminal))
-hl.bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"))
-hl.bind("SUPER + E",      exec("nautilus"))
-hl.bind("SUPER + Tab", function() hl.plugin.overview.toggle() end) -- workspace overview
-hl.bind("SUPER + A",   exec("~/.local/bin/bar-popup toggle quick"))   -- quick settings panel
-hl.bind("SUPER + Escape", exec("loginctl lock-session")) -- via hypridle's lock_cmd (no double locks)
-hl.bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle")) -- eww menu (wofi if eww is missing)
-
 -- keys while the power menu is open (power-menu enters/leaves this submap)
 hl.define_submap("power", function()
     local pm = "~/.local/bin/power-menu "
@@ -273,35 +309,8 @@ hl.define_submap("popup", function()
     hl.bind("SUPER + A", exec("~/.local/bin/bar-popup close"))   -- same key toggles the panel shut
 end)
 
-------------------------------
--- window management
-------------------------------
--- kill, float toggle, fullscreen / maximize, split toggle
-hl.bind("SUPER + Q",         hl.dsp.window.close())
-hl.bind("SUPER + F",         hl.dsp.window.float({ action = "toggle" }))
-hl.bind("SUPER + SHIFT + F", hl.dsp.window.fullscreen())                        -- true fullscreen
-hl.bind("SUPER + M",         hl.dsp.window.fullscreen({ mode = "maximized" }))  -- fill screen, keep bar
-hl.bind("SUPER + Space",     hl.dsp.layout("togglesplit"))
-
--- scratchpad: a hidden workspace that drops over the current one
-hl.bind("SUPER + grave",         hl.dsp.workspace.toggle_special("scratch"))
-hl.bind("SUPER + SHIFT + grave", hl.dsp.window.move({ workspace = "special:scratch", follow = false }))
-
--- focus movement / move windows (vim-like h/j/k/l)
-local dirs = { H = "left", J = "down", K = "up", L = "right" }
-for key, dir in pairs(dirs) do
-    hl.bind("SUPER + " .. key,         hl.dsp.focus({ direction = dir }))
-    hl.bind("SUPER + SHIFT + " .. key, hl.dsp.window.move({ direction = dir }))
-end
-
--- mouse-drag move/resize with super
-hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
-hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
-
-------------------------------
--- workspaces 1–9
-------------------------------
-for i = 1, 9 do
-    hl.bind("SUPER + " .. i,         hl.dsp.focus({ workspace = i }))
-    hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
-end
+-- while the keybind overlay is open: Esc or SUPER + / closes it
+hl.define_submap("keybinds", function()
+    hl.bind("Escape",        exec("~/.local/bin/keybinds-menu close"))
+    hl.bind("SUPER + slash", exec("~/.local/bin/keybinds-menu close"))
+end)

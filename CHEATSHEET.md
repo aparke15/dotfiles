@@ -1,6 +1,7 @@
 # Cheat sheet
 
-Getting around this setup. `SUPER` is the Windows/logo key. Details and the "why" are in the
+Getting around this setup. `SUPER` is the Windows/logo key. **`SUPER + /` shows every keybind on
+screen.** Details and the "why" are in the
 [README](README.md).
 
 ## Windows and workspaces
@@ -42,6 +43,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 |---|---|
 | `SUPER + Escape` | lock |
 | `SUPER + SHIFT + P` | power menu (also the red button at the right end of the bar) |
+| `SUPER + /` | show all keybinds |
 | `SUPER + A` | quick settings: wifi, do not disturb, keep awake, night light, mic, sliders |
 | `SUPER + N` | notification panel (has a brightness slider) |
 | `SUPER + SHIFT + N` | do not disturb on/off |

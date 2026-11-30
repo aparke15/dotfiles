@@ -258,6 +258,7 @@ bind("SUPER + SHIFT + grave", hl.dsp.window.move({ workspace = "special:scratch"
 -- system
 ------------------------------
 bind("SUPER + A",         exec("~/.local/bin/bar-popup toggle quick"), "System|Quick settings")
+bind("SUPER + P",         exec("~/.local/bin/bar-popup toggle display"), "System|Displays / monitor layout")
 bind("SUPER + N",         exec("swaync-client -t -sw"),                "System|Notifications")
 bind("SUPER + SHIFT + N", exec("swaync-client -d"),                    "System|Do not disturb")
 bind("SUPER + Escape",    exec("loginctl lock-session"),               "System|Lock") -- via hypridle's lock_cmd
@@ -306,7 +307,8 @@ end)
 -- every other key still reaches the focused app.
 hl.define_submap("popup", function()
     hl.bind("Escape",    exec("~/.local/bin/bar-popup close"))
-    hl.bind("SUPER + A", exec("~/.local/bin/bar-popup close"))   -- same key toggles the panel shut
+    hl.bind("SUPER + A", exec("~/.local/bin/bar-popup close"))   -- same keys toggle their popups shut
+    hl.bind("SUPER + P", exec("~/.local/bin/bar-popup close"))
 end)
 
 -- while the keybind overlay is open: Esc or SUPER + / closes it

@@ -263,7 +263,13 @@
         (tile :icon "󰌪" :title "Power saver"
               :sub {!battery.auto && battery.profile == "power-saver" ? "On" : "Off"}
               :on {!battery.auto && battery.profile == "power-saver"}
-              :onclick "~/.local/bin/quick-menu saver &" :more "battery")))
+              :onclick "~/.local/bin/quick-menu saver &" :more "battery"))
+      (box :space-evenly true :spacing 8
+        (tile :icon "󰍹" :title "Displays" :sub {displays.label}
+              :on false :onclick "~/.local/bin/bar-popup open display" :more "")
+        (tile :icon "󰚰" :title "Updates"
+              :sub {updates.count == 0 ? "Up to date" : "${updates.count} available"}
+              :on false :onclick "~/.local/bin/bar-popup open updates" :more "")))
 
     (box :orientation "v" :space-evenly false :spacing 6
       (box :space-evenly false :spacing 4
@@ -487,3 +493,40 @@
           (label :class "ver" :text "${p.cpu}%"))))
 
     (button :class "footer-btn" :onclick "~/.local/bin/sysmon-menu top &" "Open task manager…")))
+
+;; ------------------------------------------------ displays (data from ~/.local/bin/display-menu)
+(defvar displays '{"current": "", "label": "", "profiles": [], "screens": []}')
+
+(defwindow popup-display
+  :geometry (geometry :width "360px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (display-popup))
+
+(defwidget display-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (label :class "popup-title" :halign "start" :text "Displays")
+
+    (box :orientation "v" :space-evenly false :spacing 6
+      (for s in {displays.screens}
+        (box :class "current" :space-evenly false :spacing 10
+          (label :class "current-icon" :text {s.builtin ? "󰌢" : "󰍹"})
+          (box :orientation "v" :space-evenly false :hexpand true
+            (label :class "current-name" :halign "start" :limit-width 28 :text {s.title})
+            (label :class "muted" :halign "start" :text {s.on ? "${s.name} · ${s.mode}" : "${s.name} · off"})))))
+
+    (label :class "section" :halign "start" :text "LAYOUT")
+    (box :orientation "v" :space-evenly false :spacing 2
+      (for p in {displays.profiles}
+        (button :class "row ${p.active ? 'active' : ''}" :onclick "~/.local/bin/display-menu switch ${p.name} &"
+          (box :space-evenly false :spacing 10
+            (label :halign "start" :hexpand true :text {p.label})
+            (label :class "tag" :text {p.detail})
+            (label :class "check" :text {p.active ? "󰄬" : ""})))))
+    (label :class "muted" :visible {arraylength(displays.profiles) == 0} :halign "start" :wrap true
+           :text "No layout matches these screens. Add one to the kanshi config.")
+
+    (box :space-evenly true :spacing 6
+      (button :class "footer-btn" :onclick "~/.local/bin/display-menu edit &" "Edit layouts…")
+      (button :class "footer-btn" :onclick "~/.local/bin/display-menu reload &" "Reload"))))

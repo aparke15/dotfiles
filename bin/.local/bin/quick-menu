@@ -68,6 +68,8 @@ def refresh():
     refresh_qs()
     run(f"{BIN}/audio-menu", "refresh")
     run(f"{BIN}/battery-menu", "refresh")
+    run(f"{BIN}/display-menu", "refresh")   # Displays tile
+    run(f"{BIN}/updates-menu", "refresh")   # Updates tile (reads the cache, no network)
 
 
 def panel_open():

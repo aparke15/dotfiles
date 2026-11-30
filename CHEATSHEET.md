@@ -45,6 +45,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 | `SUPER + SHIFT + P` | power menu (also the red button at the right end of the bar) |
 | `SUPER + /` | show all keybinds |
 | `SUPER + A` | quick settings: wifi, do not disturb, keep awake, night light, mic, sliders |
+| `SUPER + P` | displays: switch monitor layout (both / monitor only / laptop only) |
 | `SUPER + N` | notification panel (has a brightness slider) |
 | `SUPER + SHIFT + N` | do not disturb on/off |
 | `SUPER + V` | clipboard history (pick to copy) |
@@ -135,7 +136,8 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | stop the screen locking (presentation, download) | `SUPER + A` → **Keep awake** (turn it off after) |
 | save battery / go faster | battery icon → power profile **Saver** / **Perf** (**Auto** to go back) |
 | change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
-| set up a new monitor layout | `hyprctl monitors` for names, then edit `~/.config/kanshi/config` |
+| switch monitor layout | `SUPER + P` → pick one (e.g. **Monitor only** with the lid closed) |
+| set up a new monitor layout | `SUPER + P` → **Edit layouts…** (`hyprctl monitors` for names), then **Reload** |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
 | reload the bar / notifications | `pkill -SIGUSR2 waybar` / `swaync-client -R && swaync-client -rs` |
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |

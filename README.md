@@ -82,6 +82,7 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
+| `display-menu` | Displays popup (`SUPER + P`) | connected screens and the kanshi layouts that fit them; switch, reload, edit |
 | `sysmon-menu` | waybar CPU/temp + popup | CPU, per-core, memory/zram, temperatures, fan, disks, busiest processes; graphs |
 | `media-menu` | waybar now-playing + popup | any MPRIS player via playerctl: card, controls, seek, player picker |
 | `updates-menu` | waybar update status + popup | cached update checks (hourly, in the background), desktop-critical flags, last update and health check |
@@ -210,8 +211,22 @@ itself. Everything Hyprland launches (binds, waybar actions) can call the script
 **Wallpaper**: `~/Pictures/wallpapers/current.jpg` on every monitor (`hyprpaper.conf`, also the
 lock screen background). Replace the file, then press `SUPER + SHIFT + B`.
 
-**Monitors**: kanshi switches profiles when displays are plugged in or out. Get output names with
-`hyprctl monitors` and edit `kanshi/.config/kanshi/config`.
+**Monitors**: kanshi switches layouts (profiles) when displays are plugged in or out. It applies
+the **first** profile whose outputs match what's connected.
+
+- **Profiles**:
+  - `undocked`: laptop alone
+  - `office`: DP-5 + laptop, the default when docked
+  - `office-external`: monitor only, laptop screen off (e.g. lid closed)
+  - `office-laptop`: laptop only, monitor off
+- **Switching**: the docked variants only apply when you switch to them, with the **Displays**
+  popup (`SUPER + P`, or the tile in quick settings) or `kanshictl switch <profile>`.
+- **Labels**: a `# label: Name` comment above a profile is the name the popup shows.
+- **Adding a layout**: get output names with `hyprctl monitors`, edit `kanshi/.config/kanshi/config`,
+  then `kanshictl reload` (or **Reload** in the popup). The popup offers every profile whose
+  outputs are exactly the connected ones.
+- **Caveats**: kanshi can't mirror screens. When a screen is turned off, Hyprland moves its
+  workspaces to the remaining screen, and they don't move back automatically.
 
 **Window rules**: picture-in-picture, pavucontrol, blueman and nm-connection-editor float; file
 managers open at 1200x800; kitty is slightly transparent; Brave is always opaque and unblurred.

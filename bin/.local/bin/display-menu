@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Displays popup (bar-popup display / SUPER + P): connected screens and kanshi layouts.
+
+  display-menu refresh            push state to eww (variable "displays")
+  display-menu switch <profile>   switch kanshi to that layout
+  display-menu reload             re-read the kanshi config
+  display-menu edit               open the kanshi config in $EDITOR (VS Code)
+  display-menu label              print the current layout's label (quick settings tile)
+
+Layouts come from ~/.config/kanshi/config. A layout is offered when its outputs are exactly the
+connected ones (that's when kanshi can apply it). A "# label: Name" comment right above a
+profile gives it a friendly name.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONFIG = os.path.expanduser("~/.config/kanshi/config")
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def profiles():
+    """[{name, label, outputs: {name: 'on'|'off'}}] in file order"""
+    try:
+        text = open(CONFIG).read()
+    except OSError:
+        return []
+    out, label = [], None
+    lines = iter(text.splitlines())
+    for line in lines:
+        s = line.strip()
+        m = re.match(r"#\s*label:\s*(.+)", s)
+        if m:
+            label = m.group(1).strip()
+            continue
+        m = re.match(r"profile\s+(\S+)\s*\{", s)
+        if not m:
+            if s and not s.startswith("#"):
+                label = None
+            continue
+        name, outputs = m.group(1), {}
+        for inner in lines:
+            t = inner.strip()
+            if t.startswith("}"):
+                break
+            om = re.match(r'output\s+("[^"]+"|\S+)(.*)', t)
+            if om:
+                outputs[om.group(1).strip('"')] = "off" if re.search(r"\bdisable\b", om.group(2)) else "on"
+        out.append({"name": name, "label": label or name, "outputs": outputs})
+        label = None
+    return out
+
+
+def current():
+    m = re.search(r"Current profile:\s*(\S+)", run("kanshictl", "status").stdout)
+    return m.group(1) if m else ""
+
+
+def monitors():
+    return json.loads(run("hyprctl", "monitors", "all", "-j").stdout or "[]")
+
+
+def state():
+    mons = monitors()
+    connected = {m["name"] for m in mons}
+    cur = current()
+    profs = []
+    for p in profiles():
+        if set(p["outputs"]) == connected or "*" in p["outputs"]:
+            on = [n for n, v in p["outputs"].items() if v == "on"]
+            profs.append({"name": p["name"], "label": p["label"], "active": p["name"] == cur,
+                          "detail": " + ".join(on) if on else "all off"})
+    screens = []
+    for m in sorted(mons, key=lambda m: m["x"]):
+        desc = m.get("description") or m["name"]
+        builtin = m["name"].startswith(("eDP", "LVDS"))
+        screens.append({
+            "name": m["name"], "builtin": builtin,
+            "title": "Laptop screen" if builtin else re.sub(r"\s+", " ", f'{m.get("make", "")} {m.get("model", "")}').strip() or desc,
+            "on": not m.get("disabled", False),
+            "mode": f'{m["width"]}×{m["height"]} @ {round(m["refreshRate"])} Hz · {m["scale"]:g}×',
+        })
+    label = next((p["label"] for p in profs if p["active"]), cur or "Unknown")
+    return {"current": cur, "label": label, "profiles": profs, "screens": screens}
+
+
+def refresh():
+    run("eww", "update", f"displays={json.dumps(state())}")
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "refresh"), sys.argv[2:]
+    if cmd == "refresh":
+        refresh()
+    elif cmd == "switch" and args:
+        r = run("kanshictl", "switch", args[0])
+        if r.returncode != 0:
+            run("notify-send", "-a", "displays", "-u", "critical", "Couldn't switch layout",
+                (r.stderr or r.stdout).strip() or args[0])
+        refresh()
+    elif cmd == "reload":
+        run("kanshictl", "reload")
+        refresh()
+    elif cmd == "edit":
+        run(os.path.expanduser("~/.local/bin/bar-popup"), "close")
+        subprocess.Popen(["code", os.path.realpath(CONFIG)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif cmd == "label":
+        print(state()["label"])
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

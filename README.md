@@ -227,8 +227,10 @@ so a symlink into this repo would point at nothing. After editing one, re-run
 `./scripts/system-setup.sh`.
 
 - **TLP** (`tlp.d/10-battery-care.conf`): power saving, and both batteries charge only between
-  75% and 80% to slow wear. For a full charge before a trip, run `sudo tlp fullcharge`. The
-  limits come back on the next boot.
+  75% and 80% to slow wear. For a full charge before a trip, use **Charge to 100%** in the
+  battery popup, or run `sudo tlp fullcharge BAT0 && sudo tlp fullcharge BAT1`. Plain
+  `tlp fullcharge` only does BAT0, the small front battery. The limits come back on the next
+  boot, or with the popup's **Restore limit**.
 - **zram** (`systemd/zram-generator.conf`, `sysctl.d/99-vm-zram-parameters.conf`): compressed
   swap in RAM, half of RAM up to 8 GiB. There's no disk swap on this machine.
 - **paccache.timer**: trims the pacman package cache weekly, keeping the last 3 versions.

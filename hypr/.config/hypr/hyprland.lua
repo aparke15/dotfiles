@@ -161,6 +161,7 @@ hl.config({
 -- float common control panels and dialogs; tweak as you discover apps
 hl.window_rule({ name = "float-pip",      match = { title = "^(Picture-in-Picture)$" }, float = true })
 hl.window_rule({ name = "float-panels",   match = { class = "^(pavucontrol|blueman-manager|nm-connection-editor)$" }, float = true })
+hl.window_rule({ name = "taskbar-options", match = { class = "^(dev.dotfiles.TaskbarOptions)$" }, float = true, size = "520 800" })
 hl.window_rule({ name = "size-filemgr",   match = { class = "^(org.gnome.Nautilus|thunar)$" }, size = "1200 800" })
 hl.window_rule({ name = "kitty-opacity",  match = { class = "kitty" }, opacity = "0.97 0.97" })
 hl.window_rule({

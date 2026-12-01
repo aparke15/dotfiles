@@ -44,7 +44,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 | `SUPER + Escape` | lock |
 | `SUPER + SHIFT + P` | power menu (also the red button at the right end of the bar) |
 | `SUPER + /` | show all keybinds |
-| `SUPER + A` | quick settings: wifi, do not disturb, keep awake, night light, mic, sliders |
+| `SUPER + A` | quick settings: wifi, do not disturb, keep awake, night light, mic, sliders, taskbar options |
 | `SUPER + P` | displays: switch monitor layout (both / monitor only / laptop only) |
 | `SUPER + N` | notification panel (has a brightness slider) |
 | `SUPER + SHIFT + N` | do not disturb on/off |
@@ -80,11 +80,10 @@ Hover any module for details.
 
 | Module | Left click | Right click | Middle click | Scroll |
 |---|---|---|---|---|
-| ☰ (far left) | bar items: choose what shows, for small or large screens | | | |
 | now playing (left) | player card: artwork, seek, controls, player picker | next track | play / pause | |
 | CPU % · temp | system monitor: graphs, temps, fan, disks, busiest processes | | | |
 | updates (number) | pending updates, last health check, update button | | | |
-| workspaces | switch | | | previous / next workspace |
+| workspaces | switch | | | previous / next workspace on that screen |
 | bell | notification panel | do not disturb | | |
 | clipboard | pick from history | delete one entry | **wipe history** | |
 | volume | sound menu: sliders, output/input devices, per-app volume | mute | mute mic | volume |
@@ -144,7 +143,7 @@ Projects with an `.nvmrc` switch Node automatically when you `cd` in.
 | set up a new monitor layout | `SUPER + P` → **Edit layouts…** (`hyprctl monitors` for names), then **Reload** |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
 | reload the bar / notifications | `bar-menu apply` (or `pkill -SIGUSR2 waybar`) / `swaync-client -R && swaync-client -rs` |
-| hide or show bar items | ☰ at the left of the bar → tick or untick (separately for small and large screens) |
+| hide, show or reorder bar items | `SUPER + A` → **Taskbar options**: tick or untick (separately for small and large screens), drag rows to reorder. Click a row to use an item that's hidden from the bar |
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 

@@ -300,6 +300,13 @@
       (box :space-evenly false :spacing 10
         (label :class "summary-icon" :text {battery.ac ? "󰚥" : "󰁹"})
         (label :halign "start" :hexpand true :limit-width 38 :text "${battery.pct}% · ${battery.status}")
+        (label :class "muted" :text "󰅂")))
+
+    ;; a normal window (bar-menu settings): pick, reorder and use bar items per screen size
+    (button :class "summary" :onclick "(~/.local/bin/bar-popup close; ~/.local/bin/bar-menu settings) &"
+      (box :space-evenly false :spacing 10
+        (label :class "summary-icon" :text "󱂬")
+        (label :halign "start" :hexpand true :text "Taskbar options")
         (label :class "muted" :text "󰅂")))))
 
 ;; ---------------------------------------------------------------- keybind overlay (SUPER + /)
@@ -542,33 +549,3 @@
       (button :class "footer-btn" :onclick "~/.local/bin/display-menu edit &" "Edit layouts…")
       (button :class "footer-btn" :onclick "~/.local/bin/display-menu reload &" "Reload"))))
 
-;; ------------------------------------------------ bar items (☰, data from ~/.local/bin/bar-menu)
-(defvar barcfg '{"profile": "large", "profiles": [], "sections": []}')
-
-(defwindow popup-bar
-  :geometry (geometry :width "340px" :anchor "top left")
-  :stacking "overlay"
-  :exclusive false
-  :focusable false
-  (bar-popup))
-
-(defwidget bar-popup []
-  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
-    (label :class "popup-title" :halign "start" :text "Bar items")
-    (box :class "segments" :space-evenly true
-      (for p in {barcfg.profiles}
-        (button :class "seg ${p.active ? 'on' : ''}" :tooltip {p.screens}
-                :onclick "~/.local/bin/bar-menu profile ${p.id} &"
-          {p.label})))
-    (label :class "muted" :halign "start" :text {barcfg.applies ?: ""})
-    (box :orientation "v" :space-evenly false :spacing 8
-      (for sec in {barcfg.sections}
-        (box :orientation "v" :space-evenly false :spacing 1
-          (label :class "section" :halign "start" :text {sec.name})
-          (for it in {sec.items}
-            (button :class "row check-row ${it.fixed ? 'fixed' : ''}"
-                    :tooltip {it.fixed ? "Always shown (it's how you get back here)" : ""}
-                    :onclick "~/.local/bin/bar-menu toggle '${it.id}' &"
-              (box :space-evenly false :spacing 10
-                (label :class "checkbox ${it.shown ? 'on' : ''}" :text {it.shown ? "󰄲" : "󰄱"})
-                (label :halign "start" :hexpand true :text {it.label})))))))))

@@ -80,7 +80,7 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
-| `bar-menu` | login, kanshi, ☰ on the bar | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the bar items menu |
+| `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
 | `session` | login, power menu, quick settings | saves open windows every 5 min and before logout/reboot/poweroff; offers to reopen them after login |
@@ -124,11 +124,20 @@ get two lock screens. The session also locks before sleep.
 - To add more widgets, define windows in `eww/.config/eww/eww.yuck` and open them with
   `eww open <name>`.
 
-**Bar items and screen sizes** (☰ at the left end of the bar):
+**Taskbar options** (quick settings → **Taskbar options**, or `bar-menu settings`):
 
-- The ☰ menu has checkboxes for every bar item, for **Small screens** (logical width under
-  `small_max_width`, 2200 px: the laptop at 1.25×) or **Large screens** (the 2560 monitor).
-  It opens on the size of the screen you clicked, and changes apply immediately.
+- A normal window (GTK4 + libadwaita, floated by a Hyprland window rule) listing every bar item,
+  with a checkbox for whether it shows on **Small screens** (logical width under
+  `small_max_width`, 2200 px: the laptop at 1.25×) or **Large screens** (the 2560 monitor). It
+  opens on the size of the screen the cursor is on. Changes apply immediately.
+- **Reordering**: drag a row onto another (the line shows whether it lands above or below), or
+  onto a section's name to put it at the end of that section. Order is shared by both screen
+  sizes; only what's hidden differs. It's a real window rather than an eww popup because drag and
+  drop doesn't work in eww's layer-shell popups.
+- **Using items**: clicking a row does what clicking that item on the bar does (opens its menu,
+  calendar, and so on), so hidden items are still reachable. The ⋮ button has the bar's right and
+  middle clicks. The commands are read from `modules.jsonc`; waybar's own actions (workspace
+  switching, the clock's calendar modes) only work on the bar.
 - **How it works**: waybar can't hide its built-in modules at runtime, so `bar-menu` generates
   waybar's real config, `~/.cache/waybar/config.jsonc` (not in the repo), from `layouts.json`
   and `modules.jsonc`. It gets one bar per screen size: small screens by output name, everything
@@ -138,11 +147,10 @@ get two lock screens. The session also locks before sleep.
   right bar.
 - **Editing**:
   - Item order lives in `layouts.json` → `sections`. Hidden items per size are in `hidden`;
-    the menu edits that file, so your choices are in git.
+    the window edits that file, so your choices are in git.
   - To add a bar item, define it in `modules.jsonc`, add it to a section in `layouts.json`,
-    and give it a name in `LABELS` in `bin/.local/bin/bar-menu`.
+    and give it a name, icon and click descriptions in `ITEMS` in `bin/.local/bin/bar-menu`.
   - Run `bar-menu apply` after editing by hand.
-- The ☰ item is `fixed` (always shown), so the menu can't hide its own way back.
 
 **Bar popups** (eww): clicking some waybar modules drops down a small menu under them.
 

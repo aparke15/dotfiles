@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Bar items: choose which waybar items show, separately for small and large screens.
+"""Taskbar options: which waybar items show, and in what order, separately for small and large screens.
 
-  bar-menu start              build waybar's config and start waybar (hyprland.lua, at login)
-  bar-menu apply              rebuild the config and reload waybar (kanshi runs this on hotplug)
-  bar-menu refresh            push the ☰ popup's state to eww (variable "barcfg")
-  bar-menu toggle <module>    show/hide a bar item for the screen size being edited
-  bar-menu profile small|large   which screen size the popup is editing
+  bar-menu start                 build waybar's config and start waybar (hyprland.lua, at login)
+  bar-menu apply                 rebuild the config and reload waybar (kanshi runs this on hotplug)
+  bar-menu settings              the Taskbar options window (quick settings → Taskbar options)
+  bar-menu toggle <module> small|large   show/hide a bar item on that screen size
+  bar-menu move <module> <target> [after]   put <module> before (or after) <target>,
+                                 or at the end of a section with @left / @center / @right
 
 Files:
   ~/.config/waybar/modules.jsonc   module definitions (in the repo)
@@ -15,9 +16,15 @@ Files:
 A screen is "small" when its logical width (pixels / scale) is under small_max_width: the
 laptop at 1.25x is 2048 wide, the 2560 monitor is large. Each size gets its own bar, matched to
 screens by output name (with "*" catching any new screen as large until the next apply).
+
+The window is a normal GTK (libadwaita) app rather than an eww popup: drag and drop doesn't work
+in eww's layer-shell popups. Each row also does what clicking that item on the bar does, so a
+hidden item is still usable from here.
 """
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,13 +35,29 @@ LAYOUTS = f"{CONF}/layouts.json"
 MODULES = f"{CONF}/modules.jsonc"
 STYLE = f"{CONF}/style.css"
 OUT = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/waybar/config.jsonc"
-EDITING = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "bar-menu-profile")
-LABELS = {
-    "custom/baritems": "Bar items menu", "hyprland/workspaces": "Workspaces", "custom/media": "Now playing",
-    "hyprland/window": "Window title", "custom/sysmon": "CPU & temperature", "custom/updates": "Updates",
-    "custom/swaync": "Notifications", "custom/cliphist": "Clipboard", "pulseaudio": "Volume",
-    "network": "Wi-Fi", "battery": "Battery", "backlight": "Brightness", "clock": "Clock",
-    "custom/quick": "Quick settings", "custom/power": "Power menu",
+APP_ID = "dev.dotfiles.TaskbarOptions"   # also the Hyprland window rule's class
+
+# name, icon, and what each click does (shown in the window; keys match modules.jsonc on-click*)
+ITEMS = {
+    "hyprland/workspaces": ("Workspaces", "󰕰", {}),
+    "custom/media": ("Now playing", "󰎆", {"on-click": "Player card", "on-click-middle": "Play / pause",
+                                           "on-click-right": "Next track"}),
+    "hyprland/window": ("Window title", "󰖯", {}),
+    "custom/sysmon": ("CPU & temperature", "󰍛", {"on-click": "System monitor"}),
+    "custom/updates": ("Updates", "󰚰", {"on-click": "Pending updates"}),
+    "custom/swaync": ("Notifications", "󰂚", {"on-click": "Notification panel",
+                                             "on-click-right": "Do not disturb on / off"}),
+    "custom/cliphist": ("Clipboard", "󰅌", {"on-click": "Pick from history",
+                                           "on-click-right": "Delete an entry",
+                                           "on-click-middle": "Wipe history"}),
+    "pulseaudio": ("Volume", "󰕾", {"on-click": "Sound menu", "on-click-right": "Mute",
+                                   "on-click-middle": "Mute microphone"}),
+    "network": ("Wi-Fi", "󰖩", {"on-click": "Wi-Fi menu", "on-click-right": "Connection editor"}),
+    "battery": ("Battery", "󰁹", {"on-click": "Battery menu"}),
+    "backlight": ("Brightness", "󰃠", {"on-click": "Panel with brightness slider"}),
+    "clock": ("Clock", "󰥔", {"on-click": "GNOME Calendar"}),
+    "custom/quick": ("Quick settings", "󰒓", {"on-click": "Quick settings"}),
+    "custom/power": ("Power menu", "󰐥", {"on-click": "Power menu"}),
 }
 PROFILES = {"small": "Small screens", "large": "Large screens"}
 
@@ -73,7 +96,7 @@ def build():
     def bar(profile, output):
         b = dict(lay["bar"])
         b["output"] = output
-        hidden = set(lay["hidden"].get(profile, [])) - set(lay.get("fixed", []))
+        hidden = set(lay["hidden"].get(profile, []))
         for sec, mods in lay["sections"].items():
             b[f"modules-{sec}"] = [m for m in mods if m not in hidden]
         b["include"] = [MODULES]
@@ -95,9 +118,53 @@ def reload():
     run("pkill", "-SIGUSR2", "-x", "waybar")
 
 
-def cursor_profile():
-    """size of the screen under the cursor (the bar that was clicked)"""
+def apply():
+    build()
+    reload()
+
+
+def set_shown(profile, mod, shown):
     lay = layouts()
+    hidden = lay["hidden"].setdefault(profile, [])
+    if shown and mod in hidden:
+        hidden.remove(mod)
+    elif not shown and mod not in hidden:
+        hidden.append(mod)
+    save_layouts(lay)
+    apply()
+
+
+def move(mod, target, after=False):
+    """put mod just before (or after) target, or at the end of section "@name"."""
+    lay = layouts()
+    secs = lay["sections"]
+    src = next((s for s, mods in secs.items() if mod in mods), None)
+    if src is None or mod == target:
+        return
+    if target.startswith("@"):
+        if target[1:] not in secs:
+            return
+        secs[src].remove(mod)
+        secs[target[1:]].append(mod)
+    else:
+        dst = next((s for s, mods in secs.items() if target in mods), None)
+        if dst is None:
+            return
+        secs[src].remove(mod)
+        i = secs[dst].index(target)
+        secs[dst].insert(i + 1 if after else i, mod)
+    save_layouts(lay)
+    apply()
+
+
+def screens(profile):
+    limit = layouts().get("small_max_width", 2200)
+    return [m["name"] for m in monitors() if size_of(m, limit) == profile]
+
+
+def cursor_profile():
+    """size of the screen under the cursor"""
+    limit = layouts().get("small_max_width", 2200)
     try:
         x, y = (int(v) for v in run("hyprctl", "cursorpos").stdout.replace(",", " ").split())
     except ValueError:
@@ -105,41 +172,237 @@ def cursor_profile():
     for m in monitors():
         w, h = m["width"] / m["scale"], m["height"] / m["scale"]
         if m["x"] <= x < m["x"] + w and m["y"] <= y < m["y"] + h:
-            return size_of(m, lay.get("small_max_width", 2200))
+            return size_of(m, limit)
     return "large"
 
 
-def editing():
+def strip_jsonc(text):
+    """drop // and /* */ comments (outside strings) and trailing commas"""
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\":
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+            out.append(c)
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        elif text.startswith("/*", i):
+            i = text.find("*/", i) + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def module_actions():
+    """{module: {"on-click": cmd, ...}} for clicks that are shell commands (not waybar's own
+    actions like "activate" or the clock's "mode")"""
     try:
-        p = open(EDITING).read().strip()
-        return p if p in PROFILES else "large"
-    except OSError:
-        return "large"
+        with open(MODULES) as f:
+            defs = json.loads(strip_jsonc(f.read()))
+    except (OSError, ValueError):
+        return {}
+    acts = {}
+    for mod, d in defs.items():
+        if not isinstance(d, dict):
+            continue
+        for key in ("on-click", "on-click-right", "on-click-middle"):
+            cmd = d.get(key)
+            if isinstance(cmd, str) and (" " in cmd or "/" in cmd or shutil.which(cmd)):
+                acts.setdefault(mod, {})[key] = cmd
+    return acts
 
 
-def state():
-    lay = layouts()
-    prof = editing()
-    limit = lay.get("small_max_width", 2200)
-    mons = monitors()
-    hidden = set(lay["hidden"].get(prof, []))
-    fixed = set(lay.get("fixed", []))
-    sections = []
-    for sec, mods in lay["sections"].items():
-        items = [{"id": m, "label": LABELS.get(m, m), "shown": m in fixed or m not in hidden,
-                  "fixed": m in fixed} for m in mods]
-        sections.append({"name": sec.capitalize(), "items": items})
-    profiles = [{"id": p, "label": label, "active": p == prof,
-                 "screens": ", ".join(m["name"] for m in mons if size_of(m, limit) == p) or "none connected"}
-                for p, label in PROFILES.items()]
-    screens = next(p["screens"] for p in profiles if p["active"])
-    applies = ("No screen of this size is connected" if screens == "none connected"
-               else f"Applies to: {screens}")
-    return {"profile": prof, "profiles": profiles, "sections": sections, "applies": applies}
+def launch(cmd):
+    subprocess.Popen(["sh", "-c", cmd], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def refresh():
-    run("eww", "update", f"barcfg={json.dumps(state(), ensure_ascii=False)}")
+# ------------------------------------------------------------------ the Taskbar options window
+CSS = """
+.glyph { font-family: "JetBrainsMono Nerd Font"; font-size: 18px; min-width: 26px; }
+.handle { opacity: 0.45; }
+row.drop-before { box-shadow: inset 0 3px @accent_color; }
+row.drop-after { box-shadow: inset 0 -3px @accent_color; }
+.drop-end { box-shadow: 0 3px @accent_color; }
+"""
+
+
+def settings():
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, Gdk, GLib, GObject, Gtk
+
+    class Window(Adw.ApplicationWindow):
+        def __init__(self, app):
+            super().__init__(application=app, title="Taskbar options", default_width=500,
+                             default_height=780)
+            self.profile = cursor_profile()
+            self.actions = module_actions()
+
+            css = Gtk.CssProvider()
+            css.load_from_string(CSS)
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+            view = Adw.ToolbarView()
+            view.add_top_bar(Adw.HeaderBar())
+            self.set_content(view)
+
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            view.set_content(scroll)
+            clamp = Adw.Clamp(maximum_size=560, margin_top=12, margin_bottom=24,
+                              margin_start=12, margin_end=12)
+            scroll.set_child(clamp)
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            clamp.set_child(outer)
+
+            top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            seg = Gtk.Box(homogeneous=True, css_classes=["linked"])
+            first = None
+            for p, label in PROFILES.items():
+                b = Gtk.ToggleButton(label=label, group=first, active=p == self.profile)
+                b.connect("toggled", lambda btn, p=p: btn.get_active() and self.on_profile(p))
+                first = first or b
+                seg.append(b)
+            top.append(seg)
+            self.applies = Gtk.Label(xalign=0, css_classes=["dim-label", "caption"])
+            top.append(self.applies)
+            # pinned under the title bar, so the screen size stays in view while the list scrolls
+            view.add_top_bar(Adw.Clamp(child=top, maximum_size=560, margin_top=6, margin_bottom=8,
+                                       margin_start=12, margin_end=12))
+            outer.append(Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label", "caption"],
+                                   label="Tick what shows on the bar. Drag a row to reorder it, or "
+                                         "onto a section name to move it there. Click an item to "
+                                         "use it, even when it's hidden from the bar."))
+
+            self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            outer.append(self.groups)
+            self.render()
+
+        # ---- state
+        def on_profile(self, name):
+            if name != self.profile:
+                self.profile = name
+                self.render()
+
+        def render(self):
+            lay = layouts()
+            on = screens(self.profile)
+            self.applies.set_label(f"Applies to: {', '.join(on)}" if on
+                                   else "No screen of this size is connected right now")
+            hidden = set(lay["hidden"].get(self.profile, []))
+            while (child := self.groups.get_first_child()) is not None:
+                self.groups.remove(child)
+            for sec, mods in lay["sections"].items():
+                group = Adw.PreferencesGroup(title=sec.capitalize())
+                self.drop_target(group, "@" + sec)
+                if not mods:
+                    group.add(Adw.ActionRow(title="Empty: drag an item here",
+                                            css_classes=["dim-label"]))
+                for mod in mods:
+                    group.add(self.row(mod, mod not in hidden))
+                self.groups.append(group)
+
+        def later(self, fn, *args):
+            # change things after GTK has finished the click/drop that asked for it
+            GLib.idle_add(lambda: (fn(*args), self.render(), False)[-1])
+
+        # ---- rows
+        def row(self, mod, shown):
+            name, icon, clicks = ITEMS.get(mod, (mod, "󰘔", {}))
+            acts = self.actions.get(mod, {})
+            row = Adw.ActionRow(title=name, use_markup=False)
+            primary = acts.get("on-click")
+            row.set_subtitle(clicks.get("on-click", "") if primary else "Shows on the bar only")
+
+            row.add_prefix(Gtk.Label(label=icon, css_classes=["glyph"]))   # add_prefix prepends:
+            row.add_prefix(Gtk.Image(icon_name="list-drag-handle-symbolic",  # handle ends up first
+                                     css_classes=["handle"], tooltip_text="Drag to reorder"))
+
+            extra = [(k, v) for k, v in acts.items() if k != "on-click"]
+            if extra:
+                pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                pop = Gtk.Popover(child=pop_box)
+                for key, cmd in extra:
+                    btn = Gtk.Button(label=clicks.get(key, cmd), css_classes=["flat"])
+                    btn.get_child().set_xalign(0)
+                    btn.connect("clicked", lambda _b, c=cmd: (pop.popdown(), launch(c)))
+                    pop_box.append(btn)
+                row.add_suffix(Gtk.MenuButton(icon_name="view-more-symbolic", popover=pop,
+                                              valign=Gtk.Align.CENTER, css_classes=["flat"],
+                                              tooltip_text="More (the bar's right / middle click)"))
+
+            check = Gtk.CheckButton(active=shown, valign=Gtk.Align.CENTER,
+                                    tooltip_text="Show on the bar")
+            check.connect("toggled", lambda c: self.later(set_shown, self.profile, mod,
+                                                          c.get_active()))
+            row.add_suffix(check)
+
+            if primary:
+                row.set_activatable(True)
+                row.connect("activated", lambda _r: launch(primary))
+
+            drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+            drag.connect("prepare", lambda *_: Gdk.ContentProvider.new_for_value(mod))
+            drag.connect("drag-begin",
+                         lambda src, _d: src.set_icon(Gtk.WidgetPaintable.new(row), 20, 20))
+            row.add_controller(drag)
+            self.drop_target(row, mod)
+            return row
+
+        def drop_target(self, widget, target):
+            """a row: drop before/after it (by which half you're over). a section: at its end."""
+            dt = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
+            is_row = not target.startswith("@")
+
+            def after(y):
+                return y > widget.get_height() / 2
+
+            def motion(_dt, _x, y):
+                if is_row:
+                    a = after(y)
+                    widget.remove_css_class("drop-before" if a else "drop-after")
+                    widget.add_css_class("drop-after" if a else "drop-before")
+                else:
+                    widget.add_css_class("drop-end")
+                return Gdk.DragAction.MOVE
+
+            def leave(_dt):
+                for c in ("drop-before", "drop-after", "drop-end"):
+                    widget.remove_css_class(c)
+
+            def drop(_dt, value, _x, y):
+                leave(_dt)
+                if value and value != target:
+                    self.later(move, value, target, is_row and after(y))
+                return True
+
+            dt.connect("enter", motion)
+            dt.connect("motion", motion)
+            dt.connect("leave", leave)
+            dt.connect("drop", drop)
+            widget.add_controller(dt)
+
+    class App(Adw.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID)
+
+        def do_activate(self):
+            (self.get_active_window() or Window(self)).present()
+
+    App().run([])
 
 
 def main():
@@ -152,31 +415,13 @@ def main():
             subprocess.Popen(["waybar", "-c", OUT, "-s", STYLE], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif cmd == "apply":
-        build()
-        reload()
-    elif cmd == "refresh":
-        # opening from the bar: edit the size of the screen that was clicked
-        with open(EDITING, "w") as f:
-            f.write(cursor_profile())
-        refresh()
-    elif cmd == "profile" and args and args[0] in PROFILES:
-        with open(EDITING, "w") as f:
-            f.write(args[0])
-        refresh()
-    elif cmd == "toggle" and args:
-        lay = layouts()
-        prof, mod = editing(), args[0]
-        if mod in lay.get("fixed", []):
-            return
-        hidden = lay["hidden"].setdefault(prof, [])
-        if mod in hidden:
-            hidden.remove(mod)
-        else:
-            hidden.append(mod)
-        save_layouts(lay)
-        build()
-        reload()
-        refresh()
+        apply()
+    elif cmd == "settings":
+        settings()
+    elif cmd == "toggle" and len(args) == 2 and args[1] in PROFILES:
+        set_shown(args[1], args[0], args[0] in layouts()["hidden"].get(args[1], []))
+    elif cmd == "move" and len(args) in (2, 3):
+        move(args[0], args[1], len(args) == 3 and args[2] == "after")
     else:
         print(__doc__, file=sys.stderr)
         sys.exit(2)

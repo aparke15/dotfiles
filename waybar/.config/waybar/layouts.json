@@ -1,5 +1,5 @@
 {
-  "_comment": "which bar items show where. edited by the ☰ bar items menu (bar-menu); module definitions are in modules.jsonc. screens narrower than small_max_width logical px use the 'small' list.",
+  "_comment": "which bar items show where. edited by Taskbar options (quick settings; bar-menu settings); module definitions are in modules.jsonc. screens narrower than small_max_width logical px use the 'small' list.",
   "bar": {
     "layer": "top",
     "position": "top",
@@ -8,16 +8,15 @@
   "small_max_width": 2200,
   "sections": {
     "left": [
-      "custom/baritems",
       "hyprland/workspaces",
       "custom/media"
     ],
     "center": [
+      "custom/updates",
       "hyprland/window"
     ],
     "right": [
       "custom/sysmon",
-      "custom/updates",
       "custom/swaync",
       "custom/cliphist",
       "pulseaudio",
@@ -29,14 +28,13 @@
       "custom/power"
     ]
   },
-  "fixed": [
-    "custom/baritems"
-  ],
   "hidden": {
     "small": [
       "custom/cliphist",
       "backlight",
-      "custom/quick"
+      "custom/quick",
+      "custom/sysmon",
+      "custom/updates"
     ],
     "large": []
   }

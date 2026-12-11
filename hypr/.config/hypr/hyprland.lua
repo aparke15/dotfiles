@@ -274,7 +274,7 @@ bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle"),      "System|P
 bind("SUPER + slash",     exec("~/.local/bin/keybinds-menu toggle"),   "System|Show these keybinds")
 bind("SUPER + SHIFT + B", exec("/home/aaron/.local/bin/wallpaper-apply"), "System|Re-apply wallpaper")
 bind("SUPER + SHIFT + C", exec("hyprctl reload"),                      "System|Reload Hyprland config")
-bind("SUPER + SHIFT + Escape", exec("~/.local/bin/eww-ok --reset"),    "System|Reset widgets (stuck overlay)")
+bind("SUPER + SHIFT + Escape", exec("~/.local/bin/eww-ok --reset"),    "System|Reset widgets (stuck overlay)", { submap_universal = true }) -- works inside submaps too
 
 ------------------------------
 -- screenshots (hyprshot)

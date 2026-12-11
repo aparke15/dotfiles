@@ -279,7 +279,7 @@
         (tile :icon "󰍹" :title "Displays" :sub {displays.label}
               :on false :onclick "~/.local/bin/bar-popup open display &" :more "")
         (tile :icon "󰚰" :title "Updates"
-              :sub {updates.count == 0 ? "Up to date" : "${updates.count} available"}
+              :sub {updates.error != "" ? "Check failed" : updates.count > 0 ? "${updates.count} available" : updates.ok ? "Up to date" : "Unknown"}
               :on false :onclick "~/.local/bin/bar-popup open updates &" :more "")))
 
     (box :orientation "v" :space-evenly false :spacing 6
@@ -337,7 +337,7 @@
                         (label :class "kb-label" :halign "start" :text {r.label})))))))))))))
 
 ;; ------------------------------------------------ updates (data from ~/.local/bin/updates-menu)
-(defvar updates '{"count": 0, "critical": 0, "packages": [], "checked": "", "error": "", "last_update": "", "health": {"state": "none", "text": "", "ago": ""}, "reboot": false}')
+(defvar updates '{"count": 0, "critical": 0, "packages": [], "checked": "", "ok": false, "error": "", "last_update": "", "health": {"state": "none", "text": "", "ago": ""}, "reboot": false}')
 (defvar updates_checking false)
 
 (defwindow popup-updates
@@ -372,9 +372,9 @@
     ;; pending packages
     (box :space-evenly false
       (label :class "section" :halign "start" :hexpand true
-             :text {updates.count == 0 ? "UP TO DATE" : "${updates.count} AVAILABLE"})
+             :text {updates.error != "" && updates.count > 0 ? "CHECK FAILED · ${updates.count} CACHED" : updates.error != "" ? "CHECK FAILED" : updates.count > 0 ? "${updates.count} AVAILABLE" : updates.ok ? "UP TO DATE" : "UNKNOWN"})
       (label :class "muted" :text {updates_checking ? "checking…" : "checked ${updates.checked}"}))
-    (label :class "status" :visible {updates.error != ""} :halign "start" :limit-width 44 :text {updates.error})
+    (label :class "status" :visible {updates.error != ""} :halign "start" :limit-width 44 :tooltip {updates.error} :text {updates.error})
     (label :class "crit-note" :visible {updates.critical > 0} :halign "start"
            :text "${updates.critical} desktop-critical · verified before you reboot")
     (scroll :vscroll true :hscroll false :height 240 :visible {updates.count > 0}

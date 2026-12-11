@@ -116,13 +116,18 @@ alias fda='fd --hidden --follow --no-ignore'
 # bat: colorful cat
 alias cat='bat -pp'  # -pp = plain pager: preserves colors, no wrapping
 
-# --- runtimes via mise (node, pnpm, .nvmrc) ---
+# --- runtimes via mise (node, pnpm, python, .nvmrc/.python-version) ---
 # keep PNPM_HOME on PATH for `pnpm add -g` binaries; mise manages pnpm itself
 export PNPM_HOME="$HOME/.local/share/pnpm"
 path+=("$PNPM_HOME")
 
 if (( $+commands[mise] )); then
   eval "$(mise activate zsh)"
+fi
+
+# --- project env via direnv (.envrc) ---
+if (( $+commands[direnv] )); then
+  eval "$(direnv hook zsh)"
 fi
 
 # --- prompt via starship ---

@@ -12,6 +12,7 @@
 .env.*
 !.env.example
 !.env.sample
+.envrc.local
 **/*.pem
 **/*.key
 **/*.p12

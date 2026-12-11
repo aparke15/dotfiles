@@ -125,9 +125,16 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `git dft` | git diff through difftastic |
 | a folder name on its own | cd into it |
 
-**mise** manages Node (`lts`) and `pnpm` (`latest`) via `~/.config/mise/config.toml`. Projects
-with an `.nvmrc` or `.node-version` switch Node automatically on `cd` (and switch back when you
-leave); run `mise install` if a project asks for a version you haven't installed yet.
+**Polyglot toolchains (`mise`, `uv`, `direnv`):**
+
+- **mise** (`~/.config/mise/config.toml`) manages Node (`lts`), `pnpm` (`latest`), and per-project
+  versions from `.nvmrc`, `.node-version`, `.python-version`, `.tool-versions`, or `mise.toml`
+  (reverting to global defaults when you leave). Auto-install is off: run `mise install` when a
+  project asks for a version you haven't installed yet.
+- **uv** handles Python projects (`uv venv`, `uv sync`, `uv run`) and isolated Python CLIs
+  (`uv tool install <pkg>` into `~/.local/bin`) — never `pip install` into Arch's `/usr/bin/python3`.
+- **direnv** loads per-project `.envrc` files once opted in with `direnv allow` (and unloads them
+  when you leave). Keep local secrets in `.env` or `.envrc.local` (both gitignored).
 
 ## Common tasks
 

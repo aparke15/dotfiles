@@ -31,10 +31,12 @@ Run `sudo vgs volgroup0` to inspect `VFree`:
   - Keep only the last 1–2 snapshots (delete older ones *after* a successful post-reboot `sys-update check` so COW space never fills up and invalidates the LV!).
   - **Rollback procedure** (from TTY or Arch live USB):
     ```bash
+    # Restore the matching /boot from inside the snapshot. The live copy may be newer:
+    sudo mount -o ro /dev/volgroup0/snap_pre_YYYYMMDD_HHMM /mnt
+    sudo rsync -aHAXx --delete --exclude=/lost+found /mnt/var/backups/boot-pre-update/ /boot/
+    sudo umount /mnt
     # Restores / to the exact pre-update block state on next boot:
-    sudo lvconvert --merge /dev/volgroup0/snap_pre_YYYYMMDD_HHMM
-    # Restore matching /boot kernels/initramfs if kernel changed:
-    sudo rsync -a --delete /var/backups/boot-pre-update/ /boot/
+    sudo lvconvert --merge volgroup0/snap_pre_YYYYMMDD_HHMM
     sudo reboot
     ```
   - **Safety guard in `sys-update`:**
@@ -67,7 +69,7 @@ If this machine (or a new Arch laptop) is ever reinstalled fresh:
 |---|---|
 | Edit | `bin/.local/bin/sys-update` — add pre-update snapshot step (LVM or Timeshift), snapshot usage warning in `post_check`, and post-check cleanup helper |
 | Edit | `README.md`, `CHEATSHEET.md` — add snapshot rollback section under "When things break" |
-| Add (optional) | `system/etc/pacman.d/hooks/95-boot-backup.hook` — auto-rsync `/boot` to `/var/backups/boot` on kernel/microcode upgrades |
+| Add | `system/etc/pacman.d/hooks/05-boot-backup.hook`, `system/usr/local/bin/boot-backup` — auto-rsync `/boot` to `/var/backups/boot-pre-update` on kernel/microcode/initramfs upgrades. Numbered `05`, not `95`: mkinitcpio's `60-mkinitcpio-remove.hook` deletes the old kernel from `/boot` in the same PreTransaction phase |
 
 ## Verification
 

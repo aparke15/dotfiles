@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # sys-update: update this machine without ending up in a broken session.
 #
-#   sys-update          pre-flight -> update (paru, flatpak) -> verify -> offer reboot
+#   sys-update          pre-flight -> snapshot -> update (paru, flatpak) -> verify -> offer reboot
 #   sys-update verify   only the pre-reboot checks (config, kernels, plugin, grub, pacnew)
 #   sys-update check    post-boot health check of the running session
 #   sys-update check --auto   same, but only if an update is pending a check; reports via notification
 #                             (run from hyprland.lua at login)
+#   sys-update snapshot       back up /boot and snapshot / (LVM, else Timeshift if it's set up)
+#   sys-update snapshot clean remove pre-update snapshots that a healthy boot has made unnecessary
+#                             (--force: also ones not verified yet)
 #   sys-update watchlist      print the desktop-critical packages (used by updates-menu)
 #
 # logs: ~/.local/state/sys-update/   (version snapshots, full logs, rollback commands)
+#       last-snapshot.txt there has the exact commands to roll back the whole system
 set -uo pipefail
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sys-update"
@@ -22,6 +26,19 @@ PLUGIN_ABI="$HOME/.local/lib/hyprland/Hyprspace.abi"   # abiHash it was built ag
 PLUGIN_SRC="$HOME/src/Hyprspace"
 PLUGIN_REPO="https://github.com/KZDKM/Hyprspace"
 
+# system snapshots taken before an update
+NOTES="$STATE/last-snapshot.txt"                 # how to roll back, readable from a bare TTY
+SNAP_NOTES="$STATE/snapshots"                    # the same, one file per snapshot
+VERIFIED="$STATE/verified-boot"                  # start time of the last boot that passed its check
+BOOT_BACKUP="/usr/local/bin/boot-backup"         # from system/, also run by a pacman hook
+BOOT_COPY="/var/backups/boot-pre-update"
+TIMESHIFT_CONF="/etc/timeshift/timeshift.json"
+DM_DIR="/dev/mapper"
+SNAP_GB=10            # space for changes to / while the snapshot exists
+SNAP_MIN_FREE_GB=15   # free space the volume group needs before we take one
+SNAP_KEEP=2           # never hold more pre-update snapshots than this
+SNAP_WARN=70          # percent full
+
 # packages whose updates most often break the desktop; called out before and after the update
 WATCH=(hyprland hyprlang hyprutils hyprcursor hyprgraphics aquamarine hyprwayland-scanner
        hypridle hyprlock hyprpaper hyprland-guiutils xdg-desktop-portal-hyprland
@@ -33,6 +50,13 @@ STAMP="$(date +%Y-%m-%d_%H%M)"
 LOG="$STATE/$STAMP.log"
 FAILS=0
 WARNS=0
+SNAPS=()         # see load_snapshots
+SNAPS_LOADED=0
+ROOT_VG="" ROOT_LV=""
+SNAP_TAKEN=""    # vg/lv of the LVM snapshot this run made
+REMOVABLE=0
+# don't wait for a password when nobody can type one (the health check at login)
+SUDO=(sudo); [[ -t 0 ]] || SUDO=(sudo -n)
 
 # ---------- output helpers ----------
 if [[ -t 1 ]]; then B=$'\e[1m'; R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; D=$'\e[2m'; N=$'\e[0m'
@@ -132,6 +156,337 @@ rollback_hint() {
     cmd="sh$(shell_args "$STATE/rollback.sh")"
     info "rollback for the latest Arch package update: $cmd"
   fi
+  # LVM steps are no use once the snapshot is gone (rolled back to, or removed by hand)
+  if [[ -s "$NOTES" ]] && { have_snapshots -snap_pre_ || ! grep -q '^LVM snapshot' "$NOTES"; }; then
+    say ""
+    say "${B}rolling back the whole system${N} (saved in $NOTES):"
+    say "$(sed 's/^/  /' "$NOTES")"
+  fi
+}
+
+# ---------- system snapshots ----------
+find_root_lv() {   # sets ROOT_VG and ROOT_LV
+  local src row
+  ROOT_VG="" ROOT_LV=""
+  src="$(findmnt -no SOURCE / 2>/dev/null)" || return 1
+  [[ "$src" == /dev/* ]] && command -v lvs >/dev/null || return 1
+  row="$("${SUDO[@]}" lvs --noheadings --separator '|' -o vg_name,lv_name "$src" 2>>"$LOG")" || return 1
+  IFS='|' read -r ROOT_VG ROOT_LV <<< "${row//[[:space:]]/}"
+  [[ -n "$ROOT_VG" && -n "$ROOT_LV" ]]
+}
+
+load_snapshots() {   # SNAPS: one "vg|lv|origin|percent used|attributes|created" per LVM snapshot
+  local rows row attr
+  SNAPS=() SNAPS_LOADED=0
+  rows="$("${SUDO[@]}" lvs --noheadings --separator '|' --config 'report/time_format="%s"' \
+    -o vg_name,lv_name,origin,snap_percent,lv_attr,lv_time 2>>"$LOG")" || return 1
+  while IFS= read -r row; do
+    row="${row//[[:space:]]/}"
+    IFS='|' read -r _ _ _ _ attr _ <<< "$row"
+    if [[ "$attr" == [sS]* ]]; then SNAPS+=("$row"); fi
+  done <<< "$rows"
+  SNAPS_LOADED=1
+}
+
+is_ours() {   # a pre-update snapshot of / that isn't already being merged back
+  local vg lv origin attr
+  IFS='|' read -r vg lv origin _ attr _ <<< "$1"
+  [[ "$vg" == "$ROOT_VG" && "$origin" == "$ROOT_LV" && "$attr" == s* &&
+     "$lv" =~ ^snap_pre_[0-9]{8}_[0-9]{4}$ ]]
+}
+
+is_invalid() {   # a snapshot that filled up can't be rolled back to
+  local used attr
+  IFS='|' read -r _ _ _ used attr _ <<< "$1"
+  used="${used%%[.,]*}"
+  [[ "${attr:4:1}" == [IS] ]] || (( ${used:-0} >= 100 ))
+}
+
+is_verified() {   # a boot that started after the snapshot was taken passed its health check
+  local created boot=""
+  IFS='|' read -r _ _ _ _ _ created <<< "$1"
+  if [[ -f "$VERIFIED" ]]; then read -r boot < "$VERIFIED"; fi
+  [[ "$created" =~ ^[0-9]+$ && "$boot" =~ ^[0-9]+$ ]] && (( created < boot ))
+}
+
+boot_time() { sed -n 's/^btime //p' /proc/stat; }
+
+# unprivileged: every active snapshot has a "-cow" device
+have_snapshots() { compgen -G "$DM_DIR/*$1*-cow" >/dev/null; }
+
+backup_boot() {
+  if [[ ! -x "$BOOT_BACKUP" ]]; then
+    warn "/boot not backed up: $BOOT_BACKUP isn't installed (run scripts/system-setup.sh)"
+    return 1
+  fi
+  local out
+  if out="$("${SUDO[@]}" "$BOOT_BACKUP" 2>&1)"; then
+    log "$out"
+    ok "/boot backed up to $BOOT_COPY"
+  else
+    warn "/boot not backed up: $out"
+    return 1
+  fi
+}
+
+restore_boot_cmd() {   # from, to
+  printf 'rsync -aHAXx --delete --exclude=/lost+found %s/ %s/' "$1" "$2"
+}
+
+lvm_notes() {   # snapshot name, 1 if it holds a matching /boot copy
+  local lv="$ROOT_VG/$1" has_boot="$2" boot_dev luks
+  boot_dev="$(findmnt -no SOURCE /boot 2>/dev/null)" || boot_dev="<the /boot partition>"
+  luks="$(lsblk -srno PATH,FSTYPE "/dev/$ROOT_VG/$ROOT_LV" 2>/dev/null | awk '$2 == "crypto_LUKS" {print $1; exit}')"
+
+  echo "LVM snapshot $lv, taken $(date '+%Y-%m-%d %H:%M')"
+  echo
+  echo "Rolling back returns / (packages, /etc, /var) to that moment. /home isn't touched."
+  echo "Run the commands one at a time, and stop if one fails."
+  echo
+  if ((has_boot)); then
+    echo "From a text console (Ctrl+Alt+F2, log in):"
+    echo
+    echo "  sudo mount -o ro /dev/$lv /mnt"
+    echo "  sudo $(restore_boot_cmd "/mnt$BOOT_COPY" /boot)"
+    echo "  sudo umount /mnt"
+    echo "  sudo lvconvert --merge $lv"
+    echo "  sudo reboot"
+    echo
+    echo "lvconvert says the merge is delayed until the next activation. That's the reboot."
+    echo "If you ran grub-install after the update, run it again right after the rsync."
+    echo
+    echo "If it doesn't boot, start an Arch live USB and run as root:"
+  else
+    echo "WARNING: /boot was NOT backed up with this snapshot, so the kernels in /boot may not"
+    echo "match it. Use an Arch live USB with a network connection, and run as root:"
+  fi
+  echo
+  if [[ -n "$luks" ]]; then echo "  cryptsetup open $luks cryptlvm"; fi
+  echo "  vgchange -ay $ROOT_VG"
+  if ((has_boot)); then
+    echo "  mkdir -p /mnt/snap /mnt/boot"
+    echo "  mount -o ro /dev/$lv /mnt/snap"
+    echo "  mount $boot_dev /mnt/boot"
+    echo "  $(restore_boot_cmd "/mnt/snap$BOOT_COPY" /mnt/boot)"
+    echo "  umount /mnt/snap /mnt/boot"
+    echo "  lvconvert --merge $lv      # wait for it to finish"
+  else
+    echo "  lvconvert --merge $lv      # wait for it to finish"
+    echo "  mount /dev/$ROOT_VG/$ROOT_LV /mnt"
+    echo "  mount $boot_dev /mnt/boot"
+    echo "  arch-chroot /mnt sh -c 'pacman -S \$(cat /usr/lib/modules/*/pkgbase)'"
+    echo "  umount -R /mnt"
+  fi
+  echo "  reboot"
+}
+
+timeshift_notes() {   # snapshot name
+  echo "Timeshift snapshot ${1:-(find its name with: sudo timeshift --list)}, taken $(date '+%Y-%m-%d %H:%M')"
+  echo
+  echo "Rolling back returns / and /boot to that moment."
+  echo "From a text console (Ctrl+Alt+F2, log in):"
+  echo
+  echo "  sudo timeshift --restore --snapshot '${1:-NAME}'"
+  echo
+  echo "If it doesn't boot: start an Arch live USB, unlock and activate the disk, run"
+  echo "pacman -Sy timeshift, then the same command."
+}
+
+# last-snapshot.txt = why this update has no snapshot (if it doesn't) + the newest usable one
+write_notes() {
+  local reason="$1" f row newest="" keep
+  for f in "$SNAP_NOTES"/snap_pre_*.txt; do
+    [[ -f "$f" ]] && ((SNAPS_LOADED)) || continue
+    keep=0
+    for row in "${SNAPS[@]}"; do
+      if [[ "$row" == "$ROOT_VG|$(basename "$f" .txt)|"* ]]; then keep=1; fi
+    done
+    ((keep)) || rm -f -- "$f"
+  done
+  for f in "$SNAP_NOTES"/*.txt; do
+    if [[ -f "$f" && ( -z "$newest" || "$f" -nt "$newest" ) ]]; then newest="$f"; fi
+  done
+  if [[ -z "$reason$newest" ]]; then rm -f -- "$NOTES"; return; fi
+  {
+    if [[ -n "$reason" ]]; then printf '%s\n' "$reason"; fi
+    if [[ -n "$reason" && -n "$newest" ]]; then printf '\nAn older snapshot exists:\n\n'; fi
+    if [[ -n "$newest" ]]; then cat -- "$newest"; fi
+  } > "$NOTES"
+}
+
+lvm_snapshot() {   # on failure sets WHY and HINT
+  local has_boot="$1" name free="" row count=0 out
+  name="snap_pre_$(date +%Y%m%d_%H%M)"
+  if ! find_root_lv; then
+    WHY="/ isn't an LVM volume, or lvs couldn't read it (log: $LOG)"
+    return 1
+  fi
+  if load_snapshots; then
+    free="$("${SUDO[@]}" vgs --noheadings --units b --nosuffix -o vg_free "$ROOT_VG" 2>>"$LOG")"
+    free="${free//[[:space:]]/}"
+  fi
+  if [[ ! "$free" =~ ^[0-9]+$ ]]; then
+    WHY="couldn't read the free space in $ROOT_VG (log: $LOG)"
+    return 1
+  fi
+  for row in "${SNAPS[@]}"; do if is_ours "$row"; then count=$((count+1)); fi; done
+  if ((count >= SNAP_KEEP)); then
+    WHY="$count pre-update snapshots already exist"
+    HINT=("remove the ones you don't need: sys-update snapshot clean")
+    return 1
+  fi
+  if ((free < SNAP_MIN_FREE_GB * 1024**3)); then
+    WHY="$ROOT_VG has $((free / 1024**3))G unallocated and a snapshot needs ${SNAP_MIN_FREE_GB}G"
+    HINT=("to fix that, either shrink /home once from a live USB or set up Timeshift in RSYNC mode."
+          "steps: \"Making room for snapshots\" in the dotfiles README")
+    if ((count)); then HINT=("free up space first: sys-update snapshot clean" "${HINT[@]}"); fi
+    return 1
+  fi
+  if ! out="$("${SUDO[@]}" lvcreate --yes --snapshot --size "${SNAP_GB}g" --name "$name" "$ROOT_VG/$ROOT_LV" 2>&1)"; then
+    log "$out"
+    WHY="lvcreate failed: $out"
+    return 1
+  fi
+  log "$out"
+  SNAP_TAKEN="$ROOT_VG/$name"
+  SNAPS+=("$ROOT_VG|$name|$ROOT_LV|0.00|swi-a-s---|$(date +%s)")
+  lvm_notes "$name" "$has_boot" > "$SNAP_NOTES/$name.txt"
+  ok "LVM snapshot $SNAP_TAKEN (room for ${SNAP_GB}G of changes)"
+}
+
+timeshift_ready() {
+  command -v timeshift >/dev/null && [[ -e "$TIMESHIFT_CONF" ]] &&
+    "${SUDO[@]}" jq -e '(.backup_device_uuid // "") != "" and .btrfs_mode != "true"' \
+      "$TIMESHIFT_CONF" >/dev/null 2>>"$LOG"
+}
+
+timeshift_snapshot() {
+  local out="$SNAP_NOTES/timeshift.out" name
+  info "no LVM snapshot: $WHY"
+  info "taking a Timeshift snapshot (the first one copies everything and is slow)..."
+  if ! "${SUDO[@]}" timeshift --create --scripted --comments "before sys-update $STAMP" 2>&1 | tee "$out"; then
+    log "$(<"$out")"
+    WHY+="; timeshift failed too"
+    return 1
+  fi
+  log "$(<"$out")"
+  name="$(grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}' "$out" | sort | tail -1)"
+  timeshift_notes "$name" > "$SNAP_NOTES/timeshift.txt"
+  ok "Timeshift snapshot $name"
+}
+
+# back up /boot and snapshot /. returns 1 if there's no snapshot, which is never a reason to
+# stop an update: it warns, says how to fix it, and records that in last-snapshot.txt.
+take_snapshot() {
+  local has_boot=0 reason h
+  WHY="" HINT=()
+  head_ "system snapshot"
+  mkdir -p "$SNAP_NOTES"
+  # /boot goes first: it isn't on LVM, and this way the snapshot of / contains the copy that
+  # belongs to it, which later updates can't overwrite
+  if backup_boot; then has_boot=1; fi
+
+  if lvm_snapshot "$has_boot" || { timeshift_ready && timeshift_snapshot; }; then
+    write_notes ""
+    info "how to roll back: $NOTES"
+    return 0
+  fi
+  warn "no system snapshot: $WHY"
+  for h in "${HINT[@]}"; do info "$h"; done
+  info "updating still works; package downgrades (rollback.sh) are the fallback"
+  reason="No system snapshot was taken on $(date '+%Y-%m-%d %H:%M'): $WHY."
+  reason+=$'\n'"To downgrade packages instead: sh $STATE/rollback.sh"
+  if ((has_boot)); then
+    reason+=$'\n'"To put back only /boot: sudo $(restore_boot_cmd "$BOOT_COPY" /boot)"
+  fi
+  write_notes "$reason"
+  return 1
+}
+
+drop_snapshot() {   # vg/lv
+  local out row left=()
+  if ! out="$("${SUDO[@]}" lvremove --yes "$1" 2>&1)"; then
+    log "$out"
+    warn "couldn't remove $1: $out"
+    return 1
+  fi
+  log "$out"
+  for row in "${SNAPS[@]}"; do
+    if [[ "$row" != "${1/\//|}|"* ]]; then left+=("$row"); fi
+  done
+  SNAPS=("${left[@]}")
+}
+
+clean_snapshots() {   # --force: include snapshots no healthy boot has verified
+  local force="${1:-}" row lv used drop=()
+  head_ "pre-update snapshots"
+  if ! find_root_lv || ! load_snapshots; then
+    fail "couldn't read the LVM snapshots of / (log: $LOG)"
+    return 1
+  fi
+  for row in "${SNAPS[@]}"; do
+    is_ours "$row" || continue
+    IFS='|' read -r _ lv _ used _ <<< "$row"
+    if is_invalid "$row"; then say "  $lv: full, so it can't be used any more"
+    elif is_verified "$row"; then say "  $lv: a later boot passed its health check (${used}% full)"
+    elif [[ "$force" == --force ]]; then say "  $lv: ${Y}not verified${N} (${used}% full)"
+    else
+      info "$lv: keeping it, no healthy sys-update check after a reboot yet (--force removes it anyway)"
+      continue
+    fi
+    drop+=("$ROOT_VG/$lv")
+  done
+  if ((${#drop[@]} == 0)); then
+    ok "nothing to remove"
+  elif ask "remove ${#drop[@]} snapshot(s)? you can't roll back to them after this"; then
+    for lv in "${drop[@]}"; do
+      if drop_snapshot "$lv"; then ok "removed $lv"; else FAILS=$((FAILS+1)); fi
+    done
+  else
+    return 0
+  fi
+  write_notes ""
+}
+
+check_snapshots() {
+  local row vg lv origin used attr
+  SNAPS=()
+  have_snapshots "" || return 0   # don't ask for a password when there's nothing to look at
+  if ! load_snapshots; then
+    info "can't read how full the LVM snapshots are without root. run in a terminal: sys-update check"
+    return 0
+  fi
+  for row in "${SNAPS[@]}"; do
+    IFS='|' read -r vg lv origin used attr _ <<< "$row"
+    if [[ "$attr" == S* ]]; then
+      info "rollback in progress: $vg/$lv is merging into $origin"
+    elif is_invalid "$row"; then
+      warn "${R}${B}LVM snapshot $vg/$lv is full and no longer valid${N}: you can't roll back to it"
+      info "  remove it: sys-update snapshot clean (or: sudo lvremove $vg/$lv)"
+    elif [[ "${used%%[.,]*}" -ge $SNAP_WARN ]]; then
+      warn "${R}${B}LVM snapshot $vg/$lv is ${used}% full${N}: at 100% it becomes useless for a rollback"
+      info "  if the system is fine: sys-update snapshot clean"
+      info "  to keep it longer: sudo lvextend -L +5G $vg/$lv"
+    else
+      ok "LVM snapshot $vg/$lv is ${used}% full"
+    fi
+  done
+}
+
+# after a health check: remember that this boot is good, and point out snapshots it made obsolete
+note_verified_boot() {
+  local row lv
+  REMOVABLE=0
+  if ((FAILS)); then rm -f -- "$VERIFIED"; return 0; fi
+  boot_time > "$VERIFIED"
+  ((${#SNAPS[@]})) && find_root_lv || return 0
+  for row in "${SNAPS[@]}"; do
+    if is_ours "$row" && is_verified "$row"; then
+      IFS='|' read -r _ lv _ <<< "$row"
+      info "this boot is healthy, so snapshot $lv can go: sys-update snapshot clean"
+      REMOVABLE=$((REMOVABLE+1))
+    fi
+  done
 }
 
 # ---------- pre-flight ----------
@@ -177,14 +532,15 @@ lock_update_state() {
 }
 
 do_update() {
-  head_ "updating"
   if ! rm -f -- "$STATE/rollback.sh" "$PENDING" ||
      ! TRANSACTION="$(mktemp -d "$STATE/update-$STAMP.XXXXXXXX")" ||
      ! snapshot "$TRANSACTION/before.pkgs"; then
     fail "couldn't prepare the pre-update package snapshot"
     return 1
   fi
+  take_snapshot || true
 
+  head_ "installing updates"
   local status=0
   paru -Syu || status=$?
   if ! snapshot "$TRANSACTION/after.pkgs" || ! generate_rollback "$TRANSACTION"; then
@@ -192,7 +548,11 @@ do_update() {
   fi
   if ((status)); then
     fail "paru -Syu failed (exit $status). See output above."
+  elif [[ -n "$SNAP_TAKEN" ]] && cmp -s "$TRANSACTION/before.pkgs" "$TRANSACTION/after.pkgs"; then
+    info "no packages changed, so this snapshot isn't needed"
+    if drop_snapshot "$SNAP_TAKEN"; then write_notes ""; fi
   fi
+  check_snapshots
   if ((FAILS)); then
     rollback_hint
     return 1
@@ -404,6 +764,13 @@ verify() {
 running() { pgrep -x "$1" >/dev/null 2>&1 || pgrep -f "(^|/)$1( |$)" >/dev/null; }
 
 post_check() {
+  if have_snapshots ""; then head_ "system snapshots"; fi
+  check_snapshots
+  session_check
+  note_verified_boot
+}
+
+session_check() {
   head_ "session health ($(uname -r), Hyprland $(hyprctl version -j 2>/dev/null | jq -r .version))"
 
   if ! hyprctl version >/dev/null 2>&1; then fail "not inside a Hyprland session (run this from a terminal in Hyprland)"; return; fi
@@ -480,17 +847,32 @@ case "${1:-}" in
           "$note"
       else
         note=""; (( WARNS )) && note=" ($WARNS warning(s): run sys-update check)"
+        if have_snapshots -snap_pre_; then
+          note+=". If you're happy with it, free the pre-update snapshot: sys-update snapshot clean"
+        fi
         notify-send "sys-update" "Update looks good: session is healthy$note"
       fi
       rm -f "$PENDING"
     else
       post_check; record check; (( FAILS )) && rollback_hint; summary; rm -f "$PENDING"
+      if ((REMOVABLE)) && [[ -t 0 ]]; then
+        lock_update_state
+        clean_snapshots
+      fi
     fi
     exit $(( FAILS > 0 ))
     ;;
   verify)
     lock_update_state
-    verify; record verify; summary; exit $(( FAILS > 0 ))
+    verify; record verify; summary; (( FAILS )) && rollback_hint; exit $(( FAILS > 0 ))
+    ;;
+  snapshot)
+    if [[ $EUID -eq 0 ]]; then fail "run as your user, not root (it calls sudo itself)"; exit 1; fi
+    case "${2:-}" in
+      "") lock_update_state; take_snapshot; exit ;;
+      clean) lock_update_state; clean_snapshots "${3:-}"; exit $(( FAILS > 0 )) ;;
+      *) echo "unknown command: snapshot $2 (try: sys-update help)" >&2; exit 2 ;;
+    esac
     ;;
   watchlist)
     printf '%s\n' "${WATCH[@]}"
@@ -531,7 +913,7 @@ case "${1:-}" in
     fi
     ;;
   -h|--help|help)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "unknown command: $1 (try: sys-update help)" >&2; exit 2

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # system-level setup: login screen (greetd), battery care (TLP), zram swap, earlyoom,
-# mirror refresh, package-cache cleanup, compiler tools, and firmware updates.
-# files in system/ are COPIED into /etc (not stowed): /home is a separate volume, and some of
+# mirror refresh, /boot backups before kernel updates, package-cache cleanup, compiler tools,
+# and firmware updates.
+# files in system/ are COPIED into / (not stowed): /home is a separate volume, and some of
 # these are read at boot before /home is mounted, so a symlink into the repo would dangle.
 # copies are also root-owned, so nothing running as your user can change them.
 # safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold
+sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold rsync
 
 # copy config files. the first time one would replace a different file (e.g. a package's stock
 # config), that file is kept as *.orig. a symlink (from the old stow setup) is just replaced.
@@ -18,7 +19,8 @@ while IFS= read -r -d '' f; do
     sudo cp -a "$dest" "$dest.orig"
     echo "backed up $dest to $dest.orig"
   fi
-  sudo install -Dm644 "$f" "$dest"
+  mode=644; [[ -x "$f" ]] && mode=755
+  sudo install -Dm"$mode" "$f" "$dest"
   echo "installed $dest"
 done < <(find system -type f -print0)
 

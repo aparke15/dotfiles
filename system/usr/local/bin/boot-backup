@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# boot-backup: copy /boot to /var/backups/boot-pre-update.
+#
+#   boot-backup          back up the running system (needs root)
+#   boot-backup ROOT     same for a system mounted at ROOT, e.g. /mnt from a live USB
+#
+# run by pacman (05-boot-backup.hook) and by sys-update. /boot is outside LVM, so a snapshot of /
+# doesn't include it. the old backup is only replaced by a complete new one: if /boot isn't mounted
+# or a kernel is missing, this exits 1 and leaves the old backup alone.
+set -euo pipefail
+umask 077   # initramfs images can hold keys
+
+root="${1:-}"
+root="${root%/}"
+boot="$root/boot"
+dest="$root/var/backups/boot-pre-update"
+
+die() { echo "boot-backup: $*. Keeping the previous backup, if any." >&2; exit 1; }
+
+command -v rsync >/dev/null || die "rsync isn't installed"
+if findmnt -n --tab-file "$root/etc/fstab" /boot >/dev/null 2>&1 &&
+   ! findmnt -n --mountpoint "$boot" >/dev/null 2>&1; then
+  die "$boot is in fstab but isn't mounted"
+fi
+
+kernels=0
+for dir in "$root"/usr/lib/modules/*/; do
+  [[ -f "$dir/vmlinuz" && -f "$dir/pkgbase" ]] || continue
+  base="$(<"$dir/pkgbase")"
+  for file in "vmlinuz-$base" "initramfs-$base.img"; do
+    [[ -s "$boot/$file" ]] || die "$boot/$file is missing"
+  done
+  kernels=$((kernels + 1))
+done
+((kernels)) || die "no installed kernels found"
+
+# an earlier run died between the two renames below: its .old is the good copy
+if [[ ! -e "$dest" && -e "$dest.old" ]]; then mv -T -- "$dest.old" "$dest"; fi
+rm -rf -- "$dest.new" "$dest.old"
+mkdir -p -- "$dest.new"
+trap 'rm -rf -- "$dest.new"' EXIT
+# -x: stay out of an EFI partition mounted below /boot
+rsync -aHAXx --exclude=/lost+found "$boot/" "$dest.new/" || die "rsync failed"
+sync -f "$dest.new"
+
+if [[ -e "$dest" ]]; then mv -T -- "$dest" "$dest.old"; fi
+mv -T -- "$dest.new" "$dest"
+rm -rf -- "$dest.old"
+echo "boot-backup: saved $boot ($kernels kernel(s)) to $dest"

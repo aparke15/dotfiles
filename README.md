@@ -2,7 +2,7 @@
 
 Arch + Hyprland on a ThinkPad T480 (14" 2560x1440, two batteries), gruvbox everywhere.
 Managed with [GNU Stow](https://www.gnu.org/software/stow/): each top-level folder is a package
-whose contents mirror `$HOME`. The exception is `system/`, which is copied into `/etc` (see
+whose contents mirror `$HOME`. The exception is `system/`, which is copied into `/` (see
 [System config](#system-config-system)).
 
 **Day-to-day keys, gestures and commands: [CHEATSHEET.md](CHEATSHEET.md).**
@@ -18,6 +18,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 - [Native builds](#native-builds)
 - [Hyprspace (workspace overview plugin)](#hyprspace-workspace-overview-plugin)
 - [When things break](#when-things-break)
+  - [Roll back the whole system](#roll-back-the-whole-system)
 - [Hardware notes](#hardware-notes)
 
 ## Install on a new machine
@@ -48,7 +49,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
-| `scripts/system-setup.sh` | copies `system/` into `/etc`, sets up TLP, zram, earlyoom, Reflector, paccache and fwupd, and installs ccache and mold (needs sudo) |
+| `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP, zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
 
@@ -57,9 +58,9 @@ Each can also be run on its own:
 Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or newer. It works from
 a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
 scripts, and parses the greetd, Starship, mise, and Podman TOML, Waybar and SwayNC JSON/JSONC, and
-Fontconfig XML. The `bar-menu`, `sys-update`, `session`, `scratch-term`, and `dev-session` tests
-use temporary state and mock desktop commands. With `tmux` installed, `tmux.conf` and `dev-session`
-are also tested on a private tmux server.
+Fontconfig XML. The `bar-menu`, `sys-update`, `boot-backup`, `session`, `scratch-term`, and
+`dev-session` tests use temporary state and mock desktop, LVM, and package commands. With `tmux`
+installed, `tmux.conf` and `dev-session` are also tested on a private tmux server.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
 Hyprland Lua syntax, and `desktop-file-validate` for desktop entries. Zsh uses `zsh -n`. The XML
@@ -92,7 +93,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
-| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector` | copied into `/etc` by `scripts/system-setup.sh` |
+| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector`, `/etc/pacman.d/hooks`, `/usr/local/bin` | copied, not stowed: [System config](#system-config-system) |
 
 This repo is public. `.gitignore` blocks common secret files (`.env`, `.env.*`, `.envrc.local`,
 `*.pem`, `*.key`, anything named `*secret*` / `*token*` / `*credentials*`) and local-only
@@ -500,20 +501,23 @@ format: one update left the session on a default config. It walks through:
 1. **Pre-flight**: refuses to run as root; warns on battery; needs 5G free and network; shows Arch
    news (read anything about manual intervention); lists pending updates and calls out
    desktop-critical ones (Hyprland stack, waybar, kernels, mesa, grub, greetd, …).
-2. **Update**: `paru -Syu` (repo + AUR, interactive), then `flatpak update`. Each Arch update
+2. **Snapshot**: backs up `/boot`, takes a [system snapshot](#system-snapshots), and writes the
+   exact rollback commands to `~/.local/state/sys-update/last-snapshot.txt`. If it can't take one,
+   it says why and carries on.
+3. **Update**: `paru -Syu` (repo + AUR, interactive), then `flatpak update`. Each Arch update
    saves its own package snapshots and rollback metadata.
-3. **Verify before reboot**:
+4. **Verify before reboot**:
    - `hyprland.lua` is checked with the **new** Hyprland (`Hyprland --verify-config`).
    - `hypridle.conf` and `hyprpaper.conf` are checked with the installed daemons.
    - `/etc/greetd/config.toml` is checked for valid TOML syntax.
    - Every installed kernel has a matching `/boot/vmlinuz-*` and a newer initramfs.
    - Hyprspace is rebuilt if Hyprland's ABI changed, using ccache when installed.
    - You're warned if grub was updated (Arch doesn't reinstall it), and about `.pacnew` files.
-4. If anything **failed**, it says don't reboot and points to
+5. If anything **failed**, it says don't reboot, prints the snapshot rollback steps, and points to
    `~/.local/state/sys-update/rollback.sh` when previous package archives are available.
    The script covers all changed Arch packages with cached archives and warns about any
    missing archives or newly installed packages that need separate review.
-5. Otherwise it offers to **reboot**. At the next login it **health-checks the session**
+6. Otherwise it offers to **reboot**. At the next login it **health-checks the session**
    automatically and sends a notification.
 
 The health check (`sys-update check`, runnable any time) confirms:
@@ -525,6 +529,8 @@ The health check (`sys-update check`, runnable any time) confirms:
 - Network and audio work.
 - The battery charge limits and zram swap are active.
 - `earlyoom.service` is active. An inactive service adds a warning.
+- No LVM snapshot is 70% full or more. In a terminal, it also offers to remove pre-update snapshots
+  that are no longer needed.
 
 **In the bar**: an update icon with a number appears when updates are waiting.
 
@@ -545,13 +551,53 @@ The health check (`sys-update check`, runnable any time) confirms:
 | `sys-update` | the full flow above |
 | `sys-update verify` | only the pre-reboot checks (e.g. after editing `hyprland.lua`) |
 | `sys-update check` | only the session health check |
+| `sys-update snapshot` | only the `/boot` backup and system snapshot |
+| `sys-update snapshot clean` | remove pre-update snapshots once a healthy boot has made them unnecessary (`--force` for the rest too) |
 | `sys-update watchlist` | the desktop-critical packages it flags |
 
-Logs, version snapshots and the rollback command live in `~/.local/state/sys-update/`.
+Logs, version snapshots and the rollback commands live in `~/.local/state/sys-update/`.
+
+### System snapshots
+
+`rollback.sh` only downgrades packages, which can fail if their dependencies changed too. A snapshot
+returns all of `/` (packages, `/etc`, `/var`) to the moment before the update. `/home` isn't included.
+
+- **LVM** is the default: a snapshot of `volgroup0/lv_root` named `snap_pre_YYYYMMDD_HHMM`, with
+  10G for changes. It needs 15G unallocated in the volume group (`sudo vgs volgroup0`, the `VFree`
+  column).
+- **Timeshift** is used instead when LVM can't and Timeshift is set up in RSYNC mode.
+- **`/boot`** is a separate partition that LVM snapshots don't cover, so `/usr/local/bin/boot-backup`
+  copies it to `/var/backups/boot-pre-update/` first. The snapshot then contains the `/boot` that
+  belongs to it.
+
+A snapshot stores the old version of everything that changes on `/`, and **becomes useless when it's
+full**. `sys-update check` warns from 70%. Remove it once the update has proved itself:
+`sys-update snapshot clean` only offers snapshots taken before a boot that passed its health check.
+`sys-update` holds at most two and never deletes one for you, except when the update turned out to
+change nothing.
+
+#### Making room for snapshots
+
+If `sys-update` says there isn't enough unallocated space, pick one:
+
+**Shrink `/home` once** (30G is enough for two snapshots). It can't be mounted while shrinking, so
+back it up, boot an Arch live USB, and run as root:
+
+```bash
+cryptsetup open /dev/nvme0n1p3 cryptlvm
+vgchange -ay volgroup0
+lvreduce --resizefs -L -30G volgroup0/lv_home   # minus 30G: shrinks the filesystem, then the volume
+vgs volgroup0                                   # VFree should now be 30G
+reboot
+```
+
+**Or use Timeshift**, without touching partitions: `paru -S timeshift`, run `timeshift-launcher`,
+choose **RSYNC** and the `lv_home` device, and leave home directories excluded. `sys-update` takes a
+snapshot with it before each update. Don't add `timeshift-autosnap`, which would take a second one.
 
 ## System config (`system/`)
 
-`system/` holds files for `/etc` that `system-setup.sh` **copies** into place rather than
+`system/` holds files for `/etc` and `/usr/local` that `system-setup.sh` **copies** into place rather than
 stowing. `/home` is a separate volume, and some of these are read at boot before it's mounted,
 so a symlink into this repo would point at nothing. The copies are also owned by root, so a
 program running as your user can't change them. After editing one, re-run
@@ -581,6 +627,12 @@ config from a package, it keeps that file next to the new one as `*.orig`.
   `pam_gnome_keyring.so` lines, so logging in unlocks GNOME Keyring's `login` keyring and Brave
   doesn't ask for your password. Both lines are optional, so a failure there can't block login.
   This only works if the keyring's password is your login password.
+- **`/boot` backup** (`pacman.d/hooks/05-boot-backup.hook`, `/usr/local/bin/boot-backup`): copies
+  `/boot` to `/var/backups/boot-pre-update/` before pacman changes a kernel, microcode or anything
+  that rebuilds the initramfs, including with plain `pacman`. It must sort before mkinitcpio's
+  `60-mkinitcpio-remove.hook`, which deletes the old kernel from `/boot` before the update starts. If
+  `/boot` isn't mounted or is incomplete, the previous backup is kept. A failed backup doesn't stop
+  pacman.
 - **paccache.timer**: trims the pacman package cache weekly, keeping the last 3 versions.
 - **fwupd**: BIOS / Thunderbolt firmware from Lenovo via LVFS. Check with
   `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`. BIOS updates
@@ -645,14 +697,63 @@ the `hl.plugin.load(...)` line and follow the
 
 1. Switch to a text console with `Ctrl + Alt + F2` and log in.
 2. Roll back the last update with `sh ~/.local/state/sys-update/rollback.sh`, or pick
-   older versions from `/var/cache/pacman/pkg/` with `sudo pacman -U`.
+   older versions from `/var/cache/pacman/pkg/` with `sudo pacman -U`. If that fails or isn't
+   enough, [roll back the whole system](#roll-back-the-whole-system).
 3. Back on `Ctrl + Alt + F1`, log in again.
 
 **The system won't boot**: in the GRUB menu, open *Advanced options* and pick the other kernel.
-Both `linux` and `linux-lts` are installed so one can stand in for the other.
+Both `linux` and `linux-lts` are installed so one can stand in for the other. If neither boots,
+[roll back from a live USB](#roll-back-the-whole-system).
 
 **Broke a config file**: everything here is in git. Run `git -C ~/dotfiles diff`, then
 `git -C ~/dotfiles checkout -- <file>`.
+
+### Roll back the whole system
+
+This returns `/` and `/boot` to the moment before the update. Anything changed on `/` since then is
+lost. `/home` isn't touched.
+
+1. Switch to a text console with `Ctrl + Alt + F2` and log in.
+2. Run `cat ~/.local/state/sys-update/last-snapshot.txt`. It has the commands below with the real
+   names filled in. If it says there's no snapshot, use `rollback.sh` instead. If it describes a
+   Timeshift snapshot, follow its commands and skip the rest of this section.
+3. Run these one at a time, and **stop if one fails**. Nothing on `/` changes before `lvconvert`.
+
+   ```bash
+   SNAP=snap_pre_YYYYMMDD_HHMM          # from last-snapshot.txt, or: sudo lvs
+   sudo mount -o ro /dev/volgroup0/$SNAP /mnt
+   sudo rsync -aHAXx --delete --exclude=/lost+found /mnt/var/backups/boot-pre-update/ /boot/
+   sudo umount /mnt
+   sudo lvconvert --merge volgroup0/$SNAP
+   sudo reboot
+   ```
+
+   - `/boot` is restored from **inside the snapshot**: that copy always matches it, while the one in
+     the running system may have been replaced by a later update. The kernels in `/boot` must match the
+     modules in `/`, so don't skip it.
+   - `lvconvert` says the merge is delayed until the next activation. That's the reboot. The merge
+     runs in the background while you use the system, and the snapshot disappears when it's done.
+   - If you ran `grub-install` after the update, run it again right after the `rsync`. Otherwise
+     GRUB's modules in `/boot` won't match the part on the EFI partition.
+4. Log in and run `sys-update verify`. It rebuilds Hyprspace, which lives in `/home`, for the older
+   Hyprland.
+
+**If it doesn't boot at all**, or the console is too broken for these commands, start an Arch live
+USB and run as root:
+
+```bash
+cryptsetup open /dev/nvme0n1p3 cryptlvm
+vgchange -ay volgroup0
+lvs                                  # find the snapshot's name
+SNAP=snap_pre_YYYYMMDD_HHMM
+mkdir -p /mnt/snap /mnt/boot
+mount -o ro /dev/volgroup0/$SNAP /mnt/snap
+mount /dev/nvme0n1p2 /mnt/boot
+rsync -aHAXx --delete --exclude=/lost+found /mnt/snap/var/backups/boot-pre-update/ /mnt/boot/
+umount /mnt/snap /mnt/boot
+lvconvert --merge volgroup0/$SNAP    # wait for it to finish
+reboot
+```
 
 ## Hardware notes
 

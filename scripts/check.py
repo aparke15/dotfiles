@@ -114,7 +114,8 @@ def main(scratch):
 
     listed = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-         "scripts/", "bin/.local/bin/", "zsh/", "waybar/", "swaync/", "*.toml", "*.desktop"], env=env,
+         "scripts/", "bin/.local/bin/", "system/", "zsh/", "waybar/", "swaync/", "*.toml",
+         "*.desktop"], env=env,
     )
     paths = sorted({Path(os.fsdecode(name)) for name in listed.split(b"\0") if name})
     paths = [path for path in paths if path.is_file()]
@@ -122,7 +123,7 @@ def main(scratch):
     python = []
     failures = 0
     for path in paths:
-        if not path.is_relative_to("bin/.local/bin") and path.parts[0] not in {"scripts", "zsh"}:
+        if not path.is_relative_to("bin/.local/bin") and path.parts[0] not in {"scripts", "system", "zsh"}:
             continue
         try:
             kind = interpreter(path)

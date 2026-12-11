@@ -1,24 +1,14 @@
 {
-  "position": "top-right",
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "positionX": "right",
+  "positionY": "top",
   "layer": "overlay",
-  "markup": true,
-  "timeout": 5000,
+  "cssPriority": "user",
+  "timeout": 5,
+  "timeout-low": 5,
+  "timeout-critical": 0,
   "keyboard-shortcuts": true,
-  "dnd-indicator": true,
-  "edge-click-drag": false,
-  "max-history": 200,
-  "group-by": "app-name",
-  "dnd-persistence": true,
-  "buttons": {
-    "close-all": true,
-    "clear-history": true,
-    "do-not-disturb": true
-  },
-  "mouse": {
-    "on-click": "close",
-    "on-click-middle": "close",
-    "on-click-right": "do-not-disturb"
-  },
+  "notification-grouping": true,
   "widgets": [
     "inhibitors",
     "title",

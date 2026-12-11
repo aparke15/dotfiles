@@ -24,6 +24,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 
 ```bash
 ./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
+./scripts/dev-setup.sh       # optional: terminal dev CLI suite (neovim, lazygit, gh, xh, yq, ...)
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
 sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
@@ -45,6 +46,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
+| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`; uses `pacman -S --needed`, never `-Syu`) |
 | `scripts/system-setup.sh` | copies `system/` into `/etc` (greetd, TLP, zram), sets up TLP, zram, paccache, fwupd (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 
@@ -78,6 +80,9 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc` / `.node-version` |
 | `git` | `~/.gitconfig` | delta as pager, difftastic for `git add -p`, `main` as default branch |
+| `nvim` | `~/.config/nvim/init.lua` | zero-plugin Gruvbox Dark Neovim config (Kitty truecolor + bare TTY `TERM=linux` fallback, `nvim -d` for `pacdiff`) |
+| `lazygit` | `~/.config/lazygit/config.yml` | terminal git UI with `delta --dark --paging=never` diff renderer and Gruvbox borders |
+| `btop` | `~/.config/btop/btop.conf` | resource monitor with `gruvbox_dark_v2` theme and transparent background |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
@@ -346,6 +351,7 @@ graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
   `auto_install` is off so `cd` never triggers surprise downloads; run `mise install` in a
   project to install a missing version.
 - **`PNPM_HOME`** (`~/.local/share/pnpm`) stays on `PATH` for `pnpm add -g` binaries.
+- **Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `github-cli` (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, and `hyperfine` (with a note for optional `atuin`), then stows their Gruvbox configs.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Updating: `sys-update`

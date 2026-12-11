@@ -123,7 +123,11 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `g`, `ga`, `gc`, `gco`, `gsw`, `gd`, `gl`, `gp`, `glog` | short git aliases (defined in `~/.zshrc`) |
 | `gds` | plain unified git diff, no pager/delta/difftastic |
 | `git dft` | git diff through difftastic |
+| `lg` | `lazygit` (interactive git TUI with delta diffs) |
+| `v` | `nvim` (zero-plugin Gruvbox terminal editor; `Ctrl+h/j/k/l` moves splits) |
 | a folder name on its own | cd into it |
+
+**Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `gh`, `btop`, `xh` (HTTP client), `yq` (YAML/TOML/XML), `shellcheck`, `tokei` (LOC stats), and `hyperfine` (benchmarking).
 
 **mise** manages Node (`lts`) and `pnpm` (`latest`) via `~/.config/mise/config.toml`. Projects
 with an `.nvmrc` or `.node-version` switch Node automatically on `cd` (and switch back when you

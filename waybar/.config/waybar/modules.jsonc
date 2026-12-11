@@ -173,8 +173,8 @@
     "format": "",
     "tooltip": true,
     "tooltip-format": "Clipboard history\nleft: pick · right: delete entry · middle: wipe all",
-    "on-click": "bash -lc 'cliphist list | wofi --dmenu --prompt clipboard | cliphist decode | wl-copy'",
-    "on-click-right": "bash -lc 'cliphist list | wofi --dmenu --prompt delete | cliphist delete'",
+    "on-click": "~/.local/bin/cliphist-menu pick",
+    "on-click-right": "~/.local/bin/cliphist-menu delete",
     "on-click-middle": "bash -lc 'cliphist wipe && notify-send cliphist \"history cleared\"'"
   }
 }

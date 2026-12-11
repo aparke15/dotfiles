@@ -1,0 +1,23 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+
+# clipboard history menu
+#   cliphist-menu pick    choose an entry and copy it (SUPER + V, waybar left-click)
+#   cliphist-menu delete  choose an entry and remove it (waybar right-click)
+# cancelling wofi (Esc) selects nothing, so nothing is copied or deleted
+
+mode=${1:-pick}
+case $mode in
+  pick)   prompt=clipboard ;;
+  delete) prompt=delete ;;
+  *) print -u2 "usage: cliphist-menu [pick|delete]"; exit 2 ;;
+esac
+
+# wofi prints the chosen line, or nothing (and exits non-zero) on Esc
+choice=$(cliphist list | wofi --dmenu --prompt "$prompt") || true
+[[ -n $choice ]] || exit 0
+
+case $mode in
+  pick)   printf '%s\n' "$choice" | cliphist decode | wl-copy ;;
+  delete) printf '%s\n' "$choice" | cliphist delete ;;
+esac

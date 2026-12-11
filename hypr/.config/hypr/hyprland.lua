@@ -228,7 +228,7 @@ end
 bind("SUPER + Return", exec(terminal),                     "Apps|Terminal")
 bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"),   "Apps|App launcher")
 bind("SUPER + E",      exec("nautilus"),                   "Apps|Files")
-bind("SUPER + V",      exec("cliphist list | wofi --dmenu | cliphist decode | wl-copy"), "Apps|Clipboard history")
+bind("SUPER + V",      exec("~/.local/bin/cliphist-menu pick"), "Apps|Clipboard history")
 
 ------------------------------
 -- windows

@@ -114,8 +114,8 @@ def main(scratch):
 
     listed = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-         "scripts/", "bin/.local/bin/", "system/", "zsh/", "waybar/", "swaync/", "*.toml",
-         "*.desktop"], env=env,
+         "scripts/", "bin/.local/bin/", "system/", "zsh/", "waybar/", "swaync/", "*.lua",
+         "*.toml", "*.desktop"], env=env,
     )
     paths = sorted({Path(os.fsdecode(name)) for name in listed.split(b"\0") if name})
     paths = [path for path in paths if path.is_file()]
@@ -165,7 +165,8 @@ def main(scratch):
 
     print("Lua syntax")
     if shutil.which("luac"):
-        failures += run(["luac", "-p", LUA], env)
+        for path in sorted({LUA, *(path for path in paths if path.suffix == ".lua")}):
+            failures += run(["luac", "-p", path], env)
     else:
         print("SKIP Lua syntax (luac is unavailable)")
 

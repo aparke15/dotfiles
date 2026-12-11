@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LUA = Path("hypr/.config/hypr/hyprland.lua")
 GREETD = Path("system/etc/greetd/config.toml")
+CONTAINERS = Path("podman/.config/containers/containers.conf")
 FONTS = Path("fonts/.config/fontconfig/fonts.conf")
 SWAYNC = Path("swaync/.config/swaync/config.json")
 SCHEMAS = (
@@ -168,7 +169,7 @@ def main(scratch):
         print("SKIP Lua syntax (luac is unavailable)")
 
     print("TOML syntax")
-    toml_files = sorted({GREETD, *(path for path in paths if path.suffix == ".toml")})
+    toml_files = sorted({GREETD, CONTAINERS, *(path for path in paths if path.suffix == ".toml")})
     for path in toml_files:
         failures += parse(path, lambda p: tomllib.loads(p.read_text(encoding="utf-8")))
 

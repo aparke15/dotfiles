@@ -503,6 +503,9 @@ case "${1:-}" in
     record update
     verify
     check_grub
+    if command -v podman >/dev/null 2>&1; then
+      info 'Container storage: review with podman system df. Prune old dangling images with podman image prune --filter "until=168h".'
+    fi
     record verify
     summary
     if (( FAILS )); then

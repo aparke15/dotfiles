@@ -1,0 +1,103 @@
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WAYBAR = ROOT / "waybar/.config/waybar"
+loader = importlib.machinery.SourceFileLoader("bar_menu", str(ROOT / "bin/.local/bin/bar-menu"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+bar_menu = importlib.util.module_from_spec(spec)
+loader.exec_module(bar_menu)
+
+
+class StripJsoncTests(unittest.TestCase):
+    def test_unterminated_block_comment(self):
+        for source in ("/* comment", '{"a": 1} /*/', "/* comment\n// still inside"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "block comment"):
+                bar_menu.strip_jsonc(source)
+
+    def test_preserves_strings_and_removes_actual_trailing_commas(self):
+        command = r'printf ",} ,] , ] /* keep */ // keep" \\end'
+        source = '{"items": [' + json.dumps(command) + ', /* comment */ ], // comment\n}'
+        self.assertEqual(json.loads(bar_menu.strip_jsonc(source)), {"items": [command]})
+
+    def test_dangling_escape_is_left_for_the_json_decoder(self):
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(bar_menu.strip_jsonc('"first\\'))
+
+    def test_repo_module_definitions(self):
+        definitions = json.loads(bar_menu.strip_jsonc((WAYBAR / "modules.jsonc").read_text()))
+        self.assertIn("tray", definitions)
+        self.assertEqual(definitions["custom/quick"]["on-click"],
+                         "~/.local/bin/bar-popup toggle quick")
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        directory = Path(temp.name)
+        real = directory / "layouts.json"
+        shutil.copyfile(WAYBAR / "layouts.json", real)
+        self.layout = directory / "linked-layouts.json"
+        self.layout.symlink_to(real)
+        self.out = directory / "cache" / "config.jsonc"
+        self.modules = str(WAYBAR / "modules.jsonc")
+        settings = patch.multiple(bar_menu, LAYOUTS=str(self.layout), OUT=str(self.out),
+                                  MODULES=self.modules)
+        settings.start()
+        self.addCleanup(settings.stop)
+
+    def read_config(self):
+        return json.loads(bar_menu.strip_jsonc(self.out.read_text()))
+
+    def test_generates_small_and_large_bars(self):
+        monitors = [
+            {"name": "eDP-1", "width": 2560, "scale": 1.25},
+            {"name": "DP-1", "width": 2560, "scale": 1},
+            {"name": "DP-2", "width": 2200, "scale": 1},
+        ]
+        with patch.object(bar_menu, "monitors", return_value=monitors):
+            bar_menu.build()
+
+        small, large = self.read_config()
+        self.assertEqual(small["output"], ["eDP-1"])
+        self.assertEqual(large["output"], ["!eDP-1", "*"])
+        self.assertNotIn("custom/quick", small["modules-right"])
+        self.assertIn("custom/quick", large["modules-right"])
+        for bar in (small, large):
+            self.assertEqual(bar["include"], [self.modules])
+            self.assertNotIn("tray", bar["modules-right"])
+
+    def test_generates_large_fallback_and_can_enable_tray(self):
+        with patch.object(bar_menu, "monitors", return_value=[]), patch.object(bar_menu, "reload"):
+            bar_menu.build()
+            large, = self.read_config()
+            self.assertEqual(large["output"], ["*"])
+            self.assertNotIn("tray", large["modules-right"])
+            bar_menu.set_shown("large", "tray", True)
+
+        large, = self.read_config()
+        self.assertIn("tray", large["modules-right"])
+        self.assertTrue(self.layout.is_symlink())
+
+    def test_failed_replace_preserves_config_and_removes_temporary_file(self):
+        self.out.parent.mkdir()
+        self.out.write_text("existing config")
+        with patch.object(bar_menu, "monitors", return_value=[]), \
+                patch.object(bar_menu.os, "replace", side_effect=OSError("replace failed")):
+            with self.assertRaisesRegex(OSError, "replace failed"):
+                bar_menu.build()
+
+        self.assertEqual(self.out.read_text(), "existing config")
+        self.assertEqual(list(self.out.parent.iterdir()), [self.out])
+
+
+if __name__ == "__main__":
+    unittest.main()

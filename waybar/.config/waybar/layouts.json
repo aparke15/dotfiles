@@ -23,6 +23,7 @@
       "network",
       "battery",
       "backlight",
+      "tray",
       "clock",
       "custom/quick",
       "custom/power"
@@ -34,8 +35,11 @@
       "backlight",
       "custom/quick",
       "custom/sysmon",
-      "custom/updates"
+      "custom/updates",
+      "tray"
     ],
-    "large": []
+    "large": [
+      "tray"
+    ]
   }
 }

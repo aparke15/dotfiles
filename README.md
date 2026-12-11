@@ -12,6 +12,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 - [What's in here](#whats-in-here)
 - [How the desktop fits together](#how-the-desktop-fits-together)
 - [Shell](#shell)
+- [Containers and local services](#containers-and-local-services)
 - [Updating: `sys-update`](#updating-sys-update)
 - [System config (`system/`)](#system-config-system)
 - [Hyprspace (workspace overview plugin)](#hyprspace-workspace-overview-plugin)
@@ -48,15 +49,16 @@ Each can also be run on its own:
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
 | `scripts/system-setup.sh` | copies `system/` into `/etc` (greetd, TLP, zram), sets up TLP, zram, paccache, fwupd (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
+| `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
 
 ## Validate the checkout offline
 
 Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or newer. It works from
 a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
-scripts, and parses the greetd and Starship TOML, Waybar and SwayNC JSON/JSONC, and Fontconfig XML.
-The `bar-menu`, `sys-update`, `session`, `scratch-term`, and `dev-session` tests use temporary state
-and mock desktop commands. With `tmux` installed, `tmux.conf` and `dev-session` are also tested on a
-private tmux server.
+scripts, and parses the greetd, Starship, mise, and Podman TOML, Waybar and SwayNC JSON/JSONC, and
+Fontconfig XML. The `bar-menu`, `sys-update`, `session`, `scratch-term`, and `dev-session` tests
+use temporary state and mock desktop commands. With `tmux` installed, `tmux.conf` and `dev-session`
+are also tested on a private tmux server.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
 Hyprland Lua syntax, and `desktop-file-validate` for desktop entries. Zsh uses `zsh -n`. The XML
@@ -81,6 +83,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
+| `podman` | `~/.config/containers/containers.conf`, `~/.config/distrobox/distrobox.ini` | rootless Podman defaults and an Ubuntu 24.04 box template |
 | `git` | `~/.gitconfig`, `~/.config/git/ignore` | Gruvbox delta as pager and for `git add -p`, difftastic aliases (`git dft`), histogram diffs, `zdiff3` conflicts, rerere, rebase-on-pull, global ignore file; machine-local overrides in `~/.gitconfig.local` |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
@@ -417,6 +420,74 @@ graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
   `direnv allow` (e.g., loading `.env` / `.envrc.local` or activating a project virtualenv) and
   unloads them on leaving the directory.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
+
+## Containers and local services
+
+Run this from your regular login session after updating Arch through `sys-update`:
+
+```bash
+stow -t "$HOME" podman
+./scripts/dev-containers-setup.sh
+```
+
+Setup uses sudo for missing packages and missing local subordinate UID or GID ranges. It uses
+the existing pacman sync database and enables the user unit `podman.socket` for on-demand API
+access. If Podman was already running when the ranges were added, reboot to refresh its rootless
+namespace. The Stow package sets the host timezone, a limit of 2,048 processes per container,
+file-backed events, and `pasta` for rootless networking.
+
+Run Podman and Compose as your regular user. Zsh sets `DOCKER_HOST` for clients launched from it
+when the socket exists and the variable is unset or empty. Open a new shell after setup. Check
+rootless mode and the socket with:
+
+```bash
+podman info --format '{{.Host.Security.Rootless}}'
+curl --unix-socket "$XDG_RUNTIME_DIR/podman/podman.sock" http://localhost/_ping
+```
+
+Publish local service ports on `127.0.0.1` so other devices on Wi-Fi cannot reach them. Give
+database and search containers an explicit memory cap, starting at 2 GiB per service to leave
+room for the desktop and builds. Use `--memory=2g` with `podman run`:
+
+```bash
+podman run --rm --publish 127.0.0.1:6379:6379 --memory=2g docker.io/library/redis:7
+```
+
+The same limits in a project's `compose.yaml`:
+
+```yaml
+services:
+  redis:
+    image: docker.io/library/redis:7
+    ports:
+      - "127.0.0.1:6379:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+```
+
+Run `podman-compose up -d` from the project directory. Before switching to battery, check
+`podman ps` and run `podman-compose stop` in projects you can pause. Run `podman-compose down`
+to remove a project's containers and networks while keeping its named data volumes.
+
+Use the Distrobox manifest for projects that need Ubuntu packages:
+
+```bash
+distrobox assemble create --file ~/.config/distrobox/distrobox.ini
+distrobox enter ubuntu-24
+```
+
+The box uses `~/boxes/ubuntu-24` as its home for dotfiles, and Distrobox still mounts your host
+home. [Distrobox custom home documentation](https://distrobox.it/usage/distrobox-create/#extra)
+
+Use `distrobox stop ubuntu-24` and then `distrobox rm ubuntu-24` to remove the box. The home
+under `~/boxes` is kept on disk.
+
+`sys-update` reminds you to check container storage with `podman system df`. Use
+`podman image prune --filter "until=168h"` to remove dangling images older than a week.
+`podman system prune --filter "until=168h"` also clears unused resources such as stopped
+containers, which can include a stopped Distrobox. Review the confirmation before proceeding.
 
 ## Updating: `sys-update`
 

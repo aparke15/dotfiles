@@ -10,6 +10,7 @@ packages=(
   kanshi
   kitty
   mise
+  podman
   swaync
   tmux
   waybar

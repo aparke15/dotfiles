@@ -184,6 +184,22 @@ The session name at the top left turns orange while tmux waits for that key.
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 
+## Local containers
+
+See [Containers and local services](README.md#containers-and-local-services) for setup and a Compose example.
+
+| Want to | Do |
+|---|---|
+| set up rootless Podman and Distrobox | from the repo, run `stow -t "$HOME" podman` then `./scripts/dev-containers-setup.sh` |
+| check the Docker-compatible API socket | `systemctl --user status podman.socket` |
+| publish a local database port | bind `127.0.0.1:5432:5432` in Compose or use `-p 127.0.0.1:5432:5432` with Podman |
+| cap database or search memory | `--memory=2g` with Podman, or `deploy.resources.limits.memory: 2g` in Compose |
+| save battery | check `podman ps`, then `podman-compose stop` in the project directory |
+| remove a Compose stack and keep named volumes | `podman-compose down` |
+| create or enter the Ubuntu box | `distrobox assemble create --file ~/.config/distrobox/distrobox.ini`, then `distrobox enter ubuntu-24` |
+| remove the Ubuntu box and keep its home | `distrobox stop ubuntu-24`, then `distrobox rm ubuntu-24` |
+| check container disk use or prune old dangling images | `podman system df` or `podman image prune --filter "until=168h"` |
+
 ## Where things are
 
 | What | Where |

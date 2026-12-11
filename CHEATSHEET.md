@@ -9,6 +9,7 @@ screen.** Details and the "why" are in the
 | Keys | Does |
 |---|---|
 | `SUPER + Return` | terminal (kitty) |
+| `SUPER + SHIFT + Return` | persistent terminal (tmux in the scratchpad): show / hide |
 | `SUPER + D` | app launcher (press again to close) |
 | `SUPER + E` | files (nautilus) |
 | `SUPER + Q` | close window |
@@ -104,6 +105,26 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `Ctrl + Shift + T` / `W` | new tab / close window |
 | `Ctrl + Shift + ]` / `[` | next / previous tab |
 | `Ctrl + Shift + C` / `V` | copy / paste |
+
+## Persistent terminal (tmux)
+
+`SUPER + SHIFT + Return` opens it. What runs in it keeps running when the window closes or Hyprland
+restarts (not through a reboot). The prefix is `Ctrl + Space`: press it, let go, then press the key.
+The session name at the top left turns orange while tmux waits for that key.
+
+| Keys | Does |
+|---|---|
+| prefix, `f` | switch project (fzf): opens or creates its session. `dev-session` does the same in any terminal |
+| prefix, `L` / `s` | back to the previous session / pick from all sessions |
+| prefix, `\|` / `-` | split side by side / top and bottom, in the same folder |
+| prefix, `h` / `j` / `k` / `l` | focus pane left / down / up / right |
+| prefix, `z` | zoom the pane to the full window, and back |
+| prefix, `c` / `1`–`9` | new window / go to window |
+| prefix, `[` | scroll and copy: `v` select, `Ctrl + V` block, `y` copy, `q` leave |
+| drag with the mouse | select and copy |
+| `Shift` + drag | kitty's own selection, ignoring tmux |
+| prefix, `d` | detach (leaves everything running) |
+| prefix, `r` / `?` | reload `tmux.conf` / list every key |
 
 ## Shell
 

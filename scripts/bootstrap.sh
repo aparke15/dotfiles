@@ -47,7 +47,7 @@ pkgs=(
   qt6ct qt5ct kvantum nwg-look ttf-firacode-nerd
 
   # dev ergonomics
-  zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship
+  zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship tmux
   fzf ripgrep fd bat git-delta difftastic zoxide eza mise uv direnv
 
   # firewall

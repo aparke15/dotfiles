@@ -177,6 +177,15 @@ hl.window_rule({
     no_blur = true,
     opacity = "1.0 override 1.0 override",
 })
+-- the persistent tmux terminal (scratch-term). sizes are expressions: "85%" passes
+-- --verify-config but is ignored when the window opens
+hl.window_rule({
+    name   = "scratch-term",
+    match  = { class = "^(dev-scratch)$" },
+    float  = true,
+    size   = "monitor_w*0.85 monitor_h*0.8",
+    center = true,
+})
 
 ------------------------------
 -- autostart services
@@ -233,6 +242,7 @@ end
 -- apps
 ------------------------------
 bind("SUPER + Return", exec(terminal),                     "Apps|Terminal")
+bind("SUPER + SHIFT + Return", exec("~/.local/bin/scratch-term"), "Apps|Persistent terminal (tmux)")
 bind("SUPER + D",      exec("~/.local/bin/wofi-toggle"),   "Apps|App launcher")
 bind("SUPER + E",      exec("nautilus"),                   "Apps|Files")
 bind("SUPER + V",      exec("~/.local/bin/cliphist-menu pick"), "Apps|Clipboard history")

@@ -11,6 +11,7 @@ packages=(
   kitty
   mise
   swaync
+  tmux
   waybar
   wofi
   zsh

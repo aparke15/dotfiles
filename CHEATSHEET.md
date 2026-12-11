@@ -136,6 +136,8 @@ leave); run `mise install` if a project asks for a version you haven't installed
 | update the system | click the update number in the bar → **Update with sys-update…**, or run `sys-update` (never plain `paru -Syu`) |
 | check everything's healthy | `sys-update check` |
 | check config after editing `hyprland.lua` | `sys-update verify` |
+| snapshot the system before something risky | `sys-update snapshot` |
+| drop the pre-update snapshot once all is well | `sys-update snapshot clean` |
 | connect to wifi | click the wifi icon and pick a network (or run `nmtui`) |
 | change audio output / input | click the volume icon and pick a device |
 | charge to 100% for a trip | battery icon → **Charge to 100%** (back to 80% after reboot or **Restore limit**) |
@@ -156,7 +158,9 @@ leave); run `mise install` if a project asks for a version you haven't installed
 | What | Where |
 |---|---|
 | Hyprland config | `~/.config/hypr/hyprland.lua` |
-| update logs + rollback command | `~/.local/state/sys-update/` |
+| update logs + rollback commands | `~/.local/state/sys-update/` |
+| system rollback steps for the last update | `~/.local/state/sys-update/last-snapshot.txt` |
+| `/boot` from before the last kernel update | `/var/backups/boot-pre-update/` |
 | Hyprland log | `$XDG_RUNTIME_DIR/hypr/*/hyprland.log` |
 | screenshots | `~/Pictures` |
 | Hyprspace plugin source / build | `~/src/Hyprspace` → `~/.local/lib/hyprland/Hyprspace.so` |
@@ -167,7 +171,24 @@ leave); run `mise install` if a project asks for a version you haven't installed
 |---|---|
 | a menu / dimmed overlay won't go away | `SUPER + SHIFT + Escape` |
 | desktop looks default, keys don't work | `SUPER + Return` (or `SUPER + Q`) for a terminal, then `sys-update check` |
-| Hyprland won't start | `Ctrl + Alt + F2`, log in, `sh ~/.local/state/sys-update/rollback.sh` |
-| machine won't boot | GRUB → *Advanced options* → the other kernel (`linux` / `linux-lts`) |
+| Hyprland won't start | `Ctrl + Alt + F2`, log in, `sh ~/.local/state/sys-update/rollback.sh`. If that isn't enough: [undo a whole update](#undo-a-whole-update) |
+| machine won't boot | GRUB → *Advanced options* → the other kernel (`linux` / `linux-lts`). If neither works: [undo a whole update](#undo-a-whole-update) from a live USB |
 | overview won't open | `sys-update verify` (rebuilds Hyprspace), then log out and in |
 | broke a config file | `git -C ~/dotfiles diff`, then `git -C ~/dotfiles checkout -- <file>` |
+
+### Undo a whole update
+
+`Ctrl + Alt + F2`, log in, then `cat ~/.local/state/sys-update/last-snapshot.txt` for these commands
+with the real snapshot name. Run them one at a time and stop if one fails:
+
+```bash
+SNAP=snap_pre_YYYYMMDD_HHMM          # from last-snapshot.txt, or: sudo lvs
+sudo mount -o ro /dev/volgroup0/$SNAP /mnt
+sudo rsync -aHAXx --delete --exclude=/lost+found /mnt/var/backups/boot-pre-update/ /boot/
+sudo umount /mnt
+sudo lvconvert --merge volgroup0/$SNAP    # "delayed" is expected: it happens on the reboot
+sudo reboot
+```
+
+Puts `/` and `/boot` back, leaves `/home` alone. Afterwards run `sys-update verify`. No boot at all,
+or no snapshot: [README](README.md#roll-back-the-whole-system).

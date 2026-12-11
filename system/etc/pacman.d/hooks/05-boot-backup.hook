@@ -1,0 +1,31 @@
+# Copy /boot to /var/backups/boot-pre-update before a transaction changes what's in it: new kernels,
+# microcode, and anything that makes mkinitcpio rebuild the initramfs.
+#
+# The number matters. On every kernel upgrade mkinitcpio's 60-mkinitcpio-remove.hook deletes the old
+# kernel and initramfs from /boot, also before the transaction. This has to run first.
+#
+# No AbortOnFail: a failed backup prints an error but doesn't block the update.
+
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = boot/*
+Target = usr/lib/modules/*/vmlinuz
+# the rest is what triggers 90-mkinitcpio-install.hook on this machine
+Target = usr/lib/modules/*/extramodules/
+Target = usr/src/*/dkms.conf
+Target = usr/lib/initcpio/*
+Target = usr/lib/firmware/*
+Target = usr/lib/modprobe.d/
+Target = usr/lib/systemd/systemd
+Target = usr/lib/systemd/systemd-udevd
+Target = usr/bin/cryptsetup
+Target = usr/bin/lvm
+
+[Action]
+Description = Backing up /boot...
+When = PreTransaction
+Exec = /usr/local/bin/boot-backup
+Depends = rsync

@@ -179,7 +179,7 @@ class SessionTest(IsolatedTest):
         self.assertFalse(self.snapshot.exists(), "Taskbar Options must not be restored as bare python3")
 
 
-class SysUpdateTest(IsolatedTest):
+class SysUpdateCase(IsolatedTest):
     def setUp(self):
         super().setUp()
         self.bash = shutil.which("bash")
@@ -212,6 +212,8 @@ exec "$@"
         path.write_text(f"#!{self.bash}\n{body}", encoding="utf-8")
         path.chmod(0o700)
 
+
+class SysUpdateTest(SysUpdateCase):
     def verify(self, function, output, status):
         # Load via watchlist so the real CLI never starts an update or system checks.
         script = 'source "$1" watchlist >/dev/null || exit\n"$2"\nexit "$((FAILS > 0))"'
@@ -240,3 +242,292 @@ exec "$@"
         result = self.verify("check_idle_config", "could not initialize verifier", 1)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("FAIL", result.stdout)
+
+
+class SnapshotTest(SysUpdateCase):
+    """System snapshots, with every storage command mocked. sudo only runs its arguments."""
+
+    GIB = 1024**3
+
+    def setUp(self):
+        super().setUp()
+        for name in ("awk", "basename", "cat", "cmp", "diff", "flock", "mktemp", "rm", "sort", "tee", "ln"):
+            (self.commands / name).symlink_to(shutil.which(name))
+        self.state = Path(self.env["XDG_STATE_HOME"]) / "sys-update"
+        self.notes = self.state / "last-snapshot.txt"
+        self.mapper = self.tmp / "mapper"
+        self.mapper.mkdir()
+        self.calls = self.tmp / "calls"
+        self.calls.touch()
+        self.snapshots = self.tmp / "snapshots"
+        self.snapshots.touch()
+        self.free(20 * self.GIB)
+        self.env.update(CALLS=str(self.calls), SNAPSHOTS=str(self.snapshots),
+                        FREE=str(self.tmp / "free"), PACKAGES=str(self.tmp / "packages"))
+        (self.tmp / "packages").write_text("mesa 1-1\n", encoding="utf-8")
+
+        log = 'printf \'%s %s\\n\' "${0##*/}" "$*" >> "$CALLS"\n'
+        self.mock_command("sudo", '[[ "$1" == -n ]] && shift\nexec "$@"\n')
+        self.mock_command("findmnt", 'case "$*" in *" /boot") echo /dev/nvme0n1p2 ;; '
+                                     '*) echo /dev/mapper/volgroup0-lv_root ;; esac\n')
+        self.mock_command("lsblk", "echo '/dev/mapper/volgroup0 LVM2_member'\necho '/dev/nvme0n1p3 crypto_LUKS'\n")
+        self.mock_command("lvs", 'if [[ "$*" == *snap_percent* ]]; then cat "$SNAPSHOTS"; '
+                                 "else echo '  volgroup0|lv_root'; fi\n")
+        self.mock_command("vgs", 'echo "  $(<"$FREE")"\n')
+        self.mock_command("lvcreate", log)
+        self.mock_command("lvremove", log)
+        self.mock_command("boot-backup", log)
+        self.mock_command("pacman", 'cat "$PACKAGES"\n')
+        self.mock_command("pacman-conf", "echo /nonexistent\n")
+        self.mock_command("paru", log + 'echo "mesa 2-1" > "$PACKAGES"\n')
+
+    def free(self, size):
+        (self.tmp / "free").write_text(str(size), encoding="utf-8")
+
+    def existing(self, name, used="5.00", attr="swi-a-s---", created=1000):
+        with self.snapshots.open("a", encoding="utf-8") as rows:
+            rows.write(f"  volgroup0|{name}|lv_root|{used}|{attr}|{created}\n")
+        (self.mapper / f"volgroup0-{name}-cow").touch()
+
+    def sys_update(self, code, stdin=""):
+        setup = ('source "$1" watchlist >/dev/null || exit\n'
+                 'BOOT_BACKUP="$2/bin/boot-backup" DM_DIR="$2/mapper" TIMESHIFT_CONF="$2/timeshift.json"\n'
+                 "boot_time() { echo 2000; }\n")
+        result = subprocess.run(
+            [self.bash, "--noprofile", "--norc", "-c", setup + code, "fixture", BIN / "sys-update", self.tmp],
+            env=self.env, input=stdin, capture_output=True, text=True, timeout=5, check=False,
+        )
+        self.assertEqual(result.stderr.replace("[y/N]", "").strip(), "")
+        return result
+
+    def called(self):
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def test_update_backs_up_boot_then_snapshots_then_installs(self):
+        result = self.sys_update("do_update")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        boot, create, paru = self.called()
+        self.assertEqual(boot.split(), ["boot-backup"])
+        self.assertRegex(create, r"^lvcreate --yes --snapshot --size 10g --name snap_pre_\d{8}_\d{4} volgroup0/lv_root$")
+        self.assertEqual(paru, "paru -Syu")
+
+    def test_notes_restore_boot_from_inside_the_snapshot_before_merging(self):
+        self.assertEqual(self.sys_update("take_snapshot").returncode, 0)
+        name = self.called()[1].split()[6]
+        notes = self.notes.read_text(encoding="utf-8")
+        rsync = "rsync -aHAXx --delete --exclude=/lost+found"
+        self.assertIn(f"""
+  sudo mount -o ro /dev/volgroup0/{name} /mnt
+  sudo {rsync} /mnt/var/backups/boot-pre-update/ /boot/
+  sudo umount /mnt
+  sudo lvconvert --merge volgroup0/{name}
+  sudo reboot
+""", notes)
+        self.assertIn(f"""
+  cryptsetup open /dev/nvme0n1p3 cryptlvm
+  vgchange -ay volgroup0
+  mkdir -p /mnt/snap /mnt/boot
+  mount -o ro /dev/volgroup0/{name} /mnt/snap
+  mount /dev/nvme0n1p2 /mnt/boot
+  {rsync} /mnt/snap/var/backups/boot-pre-update/ /mnt/boot/
+  umount /mnt/snap /mnt/boot
+  lvconvert --merge volgroup0/{name} """, notes)
+
+    def test_notes_say_when_boot_was_not_backed_up(self):
+        self.mock_command("boot-backup", "echo 'boot-backup: /boot is not mounted' >&2\nexit 1\n")
+        result = self.sys_update("take_snapshot")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("/boot is not mounted", result.stdout)
+        notes = self.notes.read_text(encoding="utf-8")
+        self.assertIn("/boot was NOT backed up", notes)
+        self.assertNotIn("rsync", notes)
+        self.assertIn("pacman -S $(cat /usr/lib/modules/*/pkgbase)", notes)
+
+    def test_low_free_space_warns_and_still_updates(self):
+        for size in (0, 15 * self.GIB - 1):
+            with self.subTest(free=size):
+                self.free(size)
+                self.calls.write_text("", encoding="utf-8")
+                result = self.sys_update("do_update")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn("a snapshot needs 15G", result.stdout)
+                self.assertIn("Making room for snapshots", result.stdout)
+                self.assertEqual([call.split()[0] for call in self.called()], ["boot-backup", "paru"])
+                notes = self.notes.read_text(encoding="utf-8")
+                self.assertIn("No system snapshot was taken", notes)
+                self.assertNotIn("lvconvert", notes)
+
+    def test_exactly_enough_free_space_takes_a_snapshot(self):
+        self.free(15 * self.GIB)
+        self.assertEqual(self.sys_update("take_snapshot").returncode, 0)
+
+    def test_failures_never_stop_the_update(self):
+        for command in ("findmnt", "lvs", "vgs", "lvcreate", "sudo"):
+            with self.subTest(command=command):
+                original = (self.commands / command).read_text(encoding="utf-8")
+                self.mock_command(command, "echo broken >&2\nexit 5\n")
+                self.calls.write_text("", encoding="utf-8")
+                result = self.sys_update("do_update")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn("no system snapshot", result.stdout)
+                self.assertIn("paru -Syu", self.called())
+                (self.commands / command).write_text(original, encoding="utf-8")
+
+    def test_falls_back_to_timeshift_only_when_configured_for_rsync(self):
+        self.free(0)
+        (self.commands / "jq").unlink()
+        jq = shutil.which("jq")
+        if not jq:
+            self.skipTest("jq is unavailable")
+        (self.commands / "jq").symlink_to(jq)
+        self.mock_command("timeshift", 'echo timeshift >> "$CALLS"\n'
+                                       "echo \"Tagged snapshot '2026-01-02_03-04-05': ondemand\"\n")
+        for config, used in (({"backup_device_uuid": "", "btrfs_mode": "false"}, False),
+                             ({"backup_device_uuid": "abc", "btrfs_mode": "true"}, False),
+                             ({"backup_device_uuid": "abc", "btrfs_mode": "false"}, True)):
+            with self.subTest(config=config):
+                (self.tmp / "timeshift.json").write_text(json.dumps(config), encoding="utf-8")
+                result = self.sys_update("take_snapshot")
+                self.assertEqual(result.returncode, 0 if used else 1, result.stdout)
+                self.assertEqual("timeshift" in self.called(), used)
+        self.assertIn("timeshift --restore --snapshot '2026-01-02_03-04-05'",
+                      self.notes.read_text(encoding="utf-8"))
+
+    def test_keeps_existing_snapshots_at_the_limit(self):
+        self.existing("snap_pre_20260101_0000")
+        self.existing("snap_pre_20260102_0000")
+        result = self.sys_update("take_snapshot")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("sys-update snapshot clean", result.stdout)
+        self.assertEqual([call.split()[0] for call in self.called()], ["boot-backup"])
+
+    def test_update_without_changes_drops_its_snapshot(self):
+        self.mock_command("paru", "exit 0\n")
+        self.assertEqual(self.sys_update("do_update").returncode, 0)
+        create, remove = self.called()[1:]
+        self.assertEqual(remove, f"lvremove --yes volgroup0/{create.split()[6]}")
+        self.assertFalse(self.notes.exists())
+
+    def test_failed_update_keeps_its_snapshot_and_prints_the_rollback(self):
+        self.mock_command("paru", "exit 1\n")
+        (self.mapper / "volgroup0-snap_pre_20260101_0000-cow").touch()
+        result = self.sys_update("do_update")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("lvremove", self.calls.read_text(encoding="utf-8"))
+        self.assertIn("sudo lvconvert --merge volgroup0/snap_pre_", result.stdout)
+
+    def test_post_check_warns_when_a_snapshot_is_filling_up(self):
+        # No hyprctl here: the snapshot check has to work outside a healthy session too.
+        for used, attr, expected in (("69.99", "swi-a-s---", "ok    LVM snapshot"),
+                                     ("70.01", "swi-a-s---", "70.01% full: at 100%"),
+                                     ("100.00", "swi-I-s---", "no longer valid")):
+            with self.subTest(used=used):
+                self.snapshots.write_text("", encoding="utf-8")
+                self.existing("snap_pre_20260101_0000", used, attr)
+                result = self.sys_update("uname() { echo fixture; }\nhyprctl() { return 1; }\npost_check\n"
+                                         'exit "$WARNS"')
+                self.assertIn(expected, result.stdout)
+                self.assertEqual(result.returncode, int(not expected.startswith("ok")), result.stdout)
+
+    def test_check_without_snapshots_never_asks_for_root(self):
+        self.mock_command("sudo", 'echo sudo >> "$CALLS"\n')
+        self.assertEqual(self.sys_update("check_snapshots").stdout, "")
+        self.assertEqual(self.called(), [])
+
+    def test_healthy_boot_marks_older_snapshots_removable(self):
+        self.existing("snap_pre_20260101_0000", created=1999)
+        self.existing("snap_pre_20260102_0000", created=2001)
+        healthy = self.sys_update("check_snapshots; note_verified_boot").stdout
+        self.assertIn("snapshot snap_pre_20260101_0000 can go", healthy)
+        self.assertNotIn("snapshot snap_pre_20260102_0000 can go", healthy)
+
+        result = self.sys_update("clean_snapshots", stdin="n\n")
+        self.assertEqual(self.called(), [], result.stdout)
+        result = self.sys_update("clean_snapshots", stdin="y\n")
+        self.assertEqual(self.called(), ["lvremove --yes volgroup0/snap_pre_20260101_0000"], result.stdout)
+        self.assertIn("snap_pre_20260102_0000: keeping it", result.stdout)
+
+    def test_unhealthy_check_withdraws_the_verification(self):
+        self.existing("snap_pre_20260101_0000")
+        self.sys_update("note_verified_boot")
+        self.sys_update("FAILS=1; note_verified_boot")
+        self.assertIn("nothing to remove", self.sys_update("clean_snapshots", stdin="y\n").stdout)
+        self.assertEqual(self.called(), [])
+        self.sys_update("clean_snapshots --force", stdin="y\n")
+        self.assertEqual(self.called(), ["lvremove --yes volgroup0/snap_pre_20260101_0000"])
+
+    def test_clean_only_touches_our_own_snapshots_of_root(self):
+        self.existing("backup_by_hand")
+        self.existing("snap_pre_20260101_0000", attr="Swi-a-s---")  # being merged back
+        with self.snapshots.open("a", encoding="utf-8") as rows:
+            rows.write("  volgroup0|snap_pre_20260102_0000|lv_home|5.00|swi-a-s---|1000\n")
+            rows.write("  volgroup0|lv_root|||owi-aos---|1000\n")
+        self.sys_update("clean_snapshots --force", stdin="y\n")
+        self.assertEqual(self.called(), [])
+
+
+class BootBackupTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        commands = self.tmp / "bin"
+        commands.mkdir()
+        # rsync may not be installed, and the real one needs root for -X. Copy with cp instead.
+        (commands / "rsync").write_text('#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\n'
+                                        '[ -z "$RSYNC_FAILS" ] || exit 23\nexec cp -a "$1." "$2"\n', encoding="utf-8")
+        # --mountpoint asks if it's mounted, --tab-file if fstab has it.
+        (commands / "findmnt").write_text('#!/bin/sh\ncase "$*" in *--mountpoint*) [ -z "$UNMOUNTED" ] ;; esac\n',
+                                          encoding="utf-8")
+        for command in commands.iterdir():
+            command.chmod(0o700)
+        self.env["PATH"] = f"{commands}:{os.environ['PATH']}"
+        self.root = self.tmp / "root"
+        self.boot = self.root / "boot"
+        self.backup = self.root / "var/backups/boot-pre-update"
+        modules = self.root / "usr/lib/modules/1.0"
+        modules.mkdir(parents=True)
+        (modules / "pkgbase").write_text("linux\n", encoding="utf-8")
+        (modules / "vmlinuz").write_text("old", encoding="utf-8")
+        self.boot.mkdir()
+        self.write_boot("old")
+
+    def write_boot(self, text):
+        for name in ("vmlinuz-linux", "initramfs-linux.img"):
+            (self.boot / name).write_text(text, encoding="utf-8")
+
+    def run_backup(self, **env):
+        return subprocess.run([check.ROOT / "system/usr/local/bin/boot-backup", self.root],
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=5, check=False)
+
+    def test_replaces_the_previous_backup(self):
+        (self.boot / "stale").touch()
+        self.assertEqual(self.run_backup().returncode, 0)
+        (self.boot / "stale").unlink()
+        self.write_boot("new")
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in self.backup.iterdir()},
+                         {"vmlinuz-linux": "new", "initramfs-linux.img": "new"})
+        self.assertEqual([path.name for path in self.backup.parent.iterdir()], ["boot-pre-update"])
+
+    def test_bad_source_keeps_the_previous_backup(self):
+        self.assertEqual(self.run_backup().returncode, 0)
+        self.write_boot("new")
+        cases = {"isn't mounted": {"UNMOUNTED": "1"}, "rsync failed": {"RSYNC_FAILS": "1"},
+                 "vmlinuz-linux is missing": {}}
+        for message, env in cases.items():
+            if not env:
+                (self.boot / "vmlinuz-linux").unlink()  # what 60-mkinitcpio-remove.hook does
+            with self.subTest(message=message):
+                result = self.run_backup(**env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual((self.backup / "vmlinuz-linux").read_text(encoding="utf-8"), "old")
+                self.assertEqual([path.name for path in self.backup.parent.iterdir()], ["boot-pre-update"])
+
+    def test_hook_runs_before_mkinitcpio_deletes_the_old_kernel(self):
+        hooks = [path.name for path in (check.ROOT / "system/etc/pacman.d/hooks").glob("*boot-backup.hook")]
+        self.assertEqual(sorted([*hooks, "60-mkinitcpio-remove.hook"])[0], hooks[0])
+        text = (check.ROOT / "system/etc/pacman.d/hooks" / hooks[0]).read_text(encoding="utf-8")
+        self.assertIn("\nWhen = PreTransaction\n", text)
+        self.assertNotIn("\nAbortOnFail", text)
+        self.assertTrue(os.access(check.ROOT / "system/usr/local/bin/boot-backup", os.X_OK))

@@ -151,6 +151,16 @@ leave); run `mise install` if a project asks for a version you haven't installed
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 
+## Memory, builds and mirrors
+
+| Want to | Do |
+|---|---|
+| check memory protection | `sys-update check` reports `earlyoom.service` status. `journalctl -u earlyoom -n 20` shows recent memory reports. |
+| see the next mirror refresh | `systemctl list-timers reflector.timer`. It updates `/etc/pacman.d/mirrorlist` weekly with US and Canadian HTTPS mirrors sorted by download rate. |
+| check compiler cache hits | `ccache -s`. AUR C/C++ builds and `sys-update` Hyprspace rebuilds use the compressed 5 GB cache when ccache is installed. |
+| link with mold | use `-fuse-ld=mold` in C/C++ link flags or `-C link-arg=-fuse-ld=mold` in Rust flags when using the system C compiler driver |
+| limit build heat on battery or in TLP Saver | `MAKEFLAGS=-j4 make` or `CARGO_BUILD_JOBS=4 cargo build`. For AUR builds, temporarily replace the all-CPU default with `MAKEFLAGS="-j4"` in `~/.config/pacman/makepkg.conf`. |
+
 ## Where things are
 
 | What | Where |
@@ -160,6 +170,8 @@ leave); run `mise install` if a project asks for a version you haven't installed
 | Hyprland log | `$XDG_RUNTIME_DIR/hypr/*/hyprland.log` |
 | screenshots | `~/Pictures` |
 | Hyprspace plugin source / build | `~/src/Hyprspace` → `~/.local/lib/hyprland/Hyprspace.so` |
+| compiler cache and AUR build settings | `~/.config/ccache/ccache.conf` and `~/.config/pacman/makepkg.conf` |
+| memory and mirror settings | `/etc/default/earlyoom` and `/etc/xdg/reflector/reflector.conf`, copied by `scripts/system-setup.sh` |
 
 ## If it breaks
 

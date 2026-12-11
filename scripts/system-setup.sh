@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# system-level setup: login screen (greetd), battery care (TLP), zram swap, package-cache cleanup,
-# firmware updates.
+# system-level setup: login screen (greetd), battery care (TLP), zram swap, earlyoom,
+# mirror refresh, package-cache cleanup, compiler tools, and firmware updates.
 # files in system/ are COPIED into /etc (not stowed): /home is a separate volume, and some of
 # these are read at boot before /home is mounted, so a symlink into the repo would dangle.
 # copies are also root-owned, so nothing running as your user can change them.
@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd
+sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold
 
 # copy config files. the first time one would replace a different file (e.g. a package's stock
 # config), that file is kept as *.orig. a symlink (from the old stow setup) is just replaced.
@@ -31,6 +31,9 @@ sudo tlp start >/dev/null   # apply the thresholds now
 sudo systemctl daemon-reload
 sudo systemctl start systemd-zram-setup@zram0.service
 sudo sysctl -q --system
+
+# respond to memory pressure and refresh the pacman mirror list weekly
+sudo systemctl enable --now earlyoom.service reflector.timer
 
 # weekly pacman cache cleanup (keeps the last 3 versions of each package)
 sudo systemctl enable --now paccache.timer

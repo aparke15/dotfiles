@@ -1,0 +1,12 @@
+# global gitignore (core.excludesFile): OS/editor/local noise that doesn't belong in project .gitignore files
+.DS_Store
+*.swp
+*.swo
+*~
+
+# direnv
+.direnv/
+.envrc.local
+
+# Claude Code local settings
+.claude/settings.local.json

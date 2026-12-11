@@ -38,7 +38,7 @@ pkgs=(
 
   # misc
   nautilus gvfs gvfs-afc gvfs-mtp file-roller gnome-calendar
-  curl git stow
+  curl git stow openssh
   base-devel
   greetd greetd-tuigreet gnome-keyring
 )
@@ -84,6 +84,15 @@ fi
 
 # stow user config
 "$(dirname "$0")/stow.sh"
+
+# ssh: user ssh-agent (SSH_AUTH_SOCK is set in environment.d and hyprland.lua), plus a starter
+# ~/.ssh/config from ssh/config.example if you have none. an existing config is never touched.
+# (enabling ssh-agent.service also enables ssh-agent.socket via its Also= line)
+systemctl --user enable --now ssh-agent.service || true
+install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/config.d"
+if [[ ! -e "$HOME/.ssh/config" ]]; then
+  install -m 0600 "$(dirname "$0")/../ssh/config.example" "$HOME/.ssh/config"
+fi
 
 # install default runtimes from ~/.config/mise/config.toml (node, pnpm)
 if command -v mise >/dev/null 2>&1; then

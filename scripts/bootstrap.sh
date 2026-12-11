@@ -30,7 +30,7 @@ pkgs=(
 
   # dev ergonomics
   zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship
-  fzf ripgrep fd bat git-delta difftastic zoxide eza
+  fzf ripgrep fd bat git-delta difftastic zoxide eza mise
 
   # firewall
   ufw nftables
@@ -57,22 +57,12 @@ if ! sudo ufw status 2>/dev/null | grep -q '^Status: active'; then
   sudo ufw --force enable || true
 fi
 
-# oh-my-zsh (optional dependency for your stowed custom)
-if [ ! -d "$HOME/.oh-my-zsh" ]; then
-  RUNZSH=no KEEP_ZSHRC=yes sh -c \
-    "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-fi
-
 # install paru if missing
 if ! command -v paru >/dev/null 2>&1; then
   tmp="$(mktemp -d)"
   git clone https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
   (cd "$tmp/paru-bin" && makepkg -si --noconfirm)
   rm -rf "$tmp"
-fi
-
-if [ ! -d "$HOME/.nvm" ]; then
-  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
 fi
 
 aur_pkgs=(
@@ -92,6 +82,11 @@ fi
 
 # stow user config
 "$(dirname "$0")/stow.sh"
+
+# install default runtimes from ~/.config/mise/config.toml (node, pnpm)
+if command -v mise >/dev/null 2>&1; then
+  mise install
+fi
 
 # swaync runs as its systemd user service: hyprland.lua starts it after importing the session
 # environment, and D-Bus starts the same service on demand. keep it out of graphical-session

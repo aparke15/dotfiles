@@ -22,7 +22,7 @@ into `/etc`, see [System config](#system-config-system)).
 Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `aaron`), then:
 
 ```bash
-./scripts/bootstrap.sh       # packages, services, oh-my-zsh, paru, nvm, AUR apps, stow, system-setup
+./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
 sudo ./scripts/stow-etc.sh   # greetd login screen config into /etc
 sudo systemctl enable --now greetd
@@ -60,7 +60,8 @@ Each can also be run on its own:
 | `eww` | `~/.config/eww/` | widgets: the power menu and the bar popups (`eww.yuck` layout, `eww.scss` gruvbox styles) |
 | `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
-| `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml`, `~/.config/zsh/` | see [Shell](#shell) |
+| `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
+| `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc` / `.node-version` |
 | `git` | `~/.gitconfig` | delta as pager, difftastic for `git add -p`, `main` as default branch |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
@@ -313,14 +314,15 @@ managers open at 1200x800; kitty is slightly transparent; Brave is always opaque
 
 ## Shell
 
-zsh with oh-my-zsh (only the `git` plugin), system-installed autosuggestions and syntax
-highlighting, fzf, and a starship prompt. `~/.zshenv` adds `~/.local/bin` to `PATH` and sets
-`EDITOR="code --wait"`.
+Lightweight zsh without oh-my-zsh: daily-cached `compinit`, essential `git` aliases,
+system-installed autosuggestions and syntax highlighting, fzf, zoxide, and a starship prompt.
+`~/.zshenv` adds `~/.local/bin` to `PATH` and sets `EDITOR="code --wait"`.
 
-- **nvm** loads normally. `~/.config/zsh/nvm-auto-use.zsh` switches Node when you `cd` into a
-  project with an `.nvmrc`, installing the version if needed and enabling corepack. It does
-  nothing when the version already matches.
-- **pnpm** is on `PATH` via `PNPM_HOME`.
+- **mise** (`~/.config/mise/config.toml`) manages Node (`lts` by default) and `pnpm` (`latest`)
+  and reads `.nvmrc` / `.node-version` automatically when entering or leaving projects.
+  `auto_install` is off so `cd` never triggers surprise downloads; run `mise install` in a
+  project to install a missing version.
+- **`PNPM_HOME`** (`~/.local/share/pnpm`) stays on `PATH` for `pnpm add -g` binaries.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Updating: `sys-update`

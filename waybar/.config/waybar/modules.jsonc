@@ -138,8 +138,8 @@
     "exec": "~/.local/bin/media-menu waybar",
     "return-type": "json",
     "on-click": "~/.local/bin/bar-popup toggle media",
-    "on-click-middle": "playerctl play-pause",
-    "on-click-right": "playerctl next"
+    "on-click-middle": "~/.local/bin/media-menu play-pause",
+    "on-click-right": "~/.local/bin/media-menu next"
   },
 
   // update status (hidden when there's nothing to say). checks run in the background at most

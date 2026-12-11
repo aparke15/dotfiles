@@ -17,7 +17,9 @@ import signal
 import os
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.parse
 
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
@@ -72,16 +74,22 @@ def art(url):
     if not url:
         return ""
     if url.startswith("file://"):
-        path = url[7:]
+        path = urllib.parse.unquote(urllib.parse.urlparse(url).path)
         return path if os.path.exists(path) else ""
     if url.startswith(("http://", "https://")):
         os.makedirs(ART_DIR, exist_ok=True)
         path = os.path.join(ART_DIR, hashlib.sha1(url.encode()).hexdigest())
         if not os.path.exists(path):
-            r = subprocess.run(["curl", "-fsSL", "-m", "4", "-o", path + ".part", url], capture_output=True)
-            if r.returncode != 0:
-                return ""
-            os.replace(path + ".part", path)
+            fd, tmp = tempfile.mkstemp(dir=ART_DIR, suffix=".part")  # unique per download
+            os.close(fd)
+            try:
+                r = subprocess.run(["curl", "-fsSL", "-m", "4", "-o", tmp, url], capture_output=True)
+                if r.returncode != 0:
+                    return ""
+                os.replace(tmp, path)  # atomic
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
         return path
     return ""
 
@@ -92,13 +100,22 @@ def meta(player):
     return dict(zip(FIELDS, vals))
 
 
+def num(s):
+    """parse a metadata number that may be an int, a float, empty or garbage; 0 on failure."""
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if v == v and abs(v) != float("inf") else 0.0
+
+
 def state():
     player, ps = current()
     if not player:
         return {"active": False, "players": []}
     m = meta(player)
-    length = int(m["mpris:length"] or 0) / 1e6
-    pos = int(m["position"] or 0) / 1e6
+    length = num(m["mpris:length"]) / 1e6
+    pos = num(m["position"]) / 1e6
     shuffle = pc("shuffle", player=player)
     loop = pc("loop", player=player)
     return {
@@ -172,6 +189,8 @@ def waybar():
     def emit():
         print(json.dumps(waybar_line()), flush=True)
     emit()
+    # `media-menu select` sends SIGUSR1 so the bar shows the newly picked player right away
+    signal.signal(signal.SIGUSR1, lambda *_: emit())
     while True:
         p = subprocess.Popen(["playerctl", "-a", "--follow", "metadata", "--format",
                               "{{playerName}}{{status}}{{title}}{{artist}}"],
@@ -219,6 +238,7 @@ def main():
     elif cmd == "select" and args:
         with open(SELECTED, "w") as f:
             f.write(args[0])
+        subprocess.run(["pkill", "-USR1", "-f", r"media-menu waybar$"], capture_output=True)
         refresh()
     else:
         print(__doc__, file=sys.stderr)

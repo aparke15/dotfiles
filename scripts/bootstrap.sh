@@ -98,7 +98,7 @@ fi
 # (it'd start before WAYLAND_DISPLAY is known).
 systemctl --user disable swaync.service 2>/dev/null || true
 
-# battery care, zram swap, pacman cache cleanup, fwupd
+# greetd config, battery care, zram swap, pacman cache cleanup, fwupd
 "$(dirname "$0")/system-setup.sh"
 
 systemctl --user restart xdg-desktop-portal xdg-desktop-portal-hyprland || true
@@ -106,4 +106,4 @@ systemctl --user restart xdg-desktop-portal xdg-desktop-portal-hyprland || true
 mkdir -p "$(dirname "$MARKER")" && touch "$MARKER"
 
 echo "done. relog for environment.d, select hyprland session."
-echo "greetd: sudo ./scripts/stow-etc.sh && sudo systemctl enable --now greetd"
+echo "greetd: sudo systemctl enable --now greetd"

@@ -2,8 +2,8 @@
 
 Arch + Hyprland on a ThinkPad T480 (14" 2560x1440, two batteries), gruvbox everywhere.
 Managed with [GNU Stow](https://www.gnu.org/software/stow/): each top-level folder is a package
-whose contents mirror `$HOME`. The exceptions are `etc/` (stowed into `/`) and `system/` (copied
-into `/etc`, see [System config](#system-config-system)).
+whose contents mirror `$HOME`. The exception is `system/`, which is copied into `/etc` (see
+[System config](#system-config-system)).
 
 **Day-to-day keys, gestures and commands: [CHEATSHEET.md](CHEATSHEET.md).**
 
@@ -24,8 +24,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 ```bash
 ./scripts/bootstrap.sh       # packages, services, oh-my-zsh, paru, nvm, AUR apps, stow, system-setup
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
-sudo ./scripts/stow-etc.sh   # greetd login screen config into /etc
-sudo systemctl enable --now greetd
+sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
 ```
 
@@ -36,8 +35,8 @@ Every script is safe to re-run:
 - `bootstrap.sh` only does the full `pacman -Syu` on its first run. It leaves a marker in
   `~/.local/state/dotfiles/bootstrapped`, and after that only installs packages that are missing,
   so updates always go through `sys-update`.
-- The stow scripts leave existing links alone and remove links to files deleted from the repo.
-  They avoid `stow -R` on purpose: it briefly removes `~/.config/hypr`, which Hyprland's
+- `stow.sh` leaves existing links alone and removes links to files deleted from the repo.
+  It avoids `stow -R` on purpose: that briefly removes `~/.config/hypr`, which Hyprland's
   auto-reload can catch, falling back to a default config.
 
 Each can also be run on its own:
@@ -45,8 +44,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
-| `scripts/stow-etc.sh` | `sudo stow -t / etc` |
-| `scripts/system-setup.sh` | TLP, zram, paccache, fwupd; copies `system/` into `/etc` (needs sudo) |
+| `scripts/system-setup.sh` | copies `system/` into `/etc` (greetd, TLP, zram), sets up TLP, zram, paccache, fwupd (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 
 ## What's in here
@@ -66,8 +64,7 @@ Each can also be run on its own:
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
-| `etc` | `/etc/greetd/config.toml` | tuigreet login, remembers the user, launches `start-hyprland` |
-| `system` | `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
+| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
 
 This repo is public. `.gitignore` blocks common secret files (`*.pem`, `*.key`, anything named
 `*secret*` / `*token*` / `*credentials*`) and local-only overrides (`*.local.*`, `*-local.*`).
@@ -380,9 +377,13 @@ Logs, version snapshots and the rollback command live in `~/.local/state/sys-upd
 
 `system/` holds files for `/etc` that `system-setup.sh` **copies** into place rather than
 stowing. `/home` is a separate volume, and some of these are read at boot before it's mounted,
-so a symlink into this repo would point at nothing. After editing one, re-run
-`./scripts/system-setup.sh`.
+so a symlink into this repo would point at nothing. The copies are also owned by root, so a
+program running as your user can't change them. After editing one, re-run
+`./scripts/system-setup.sh`. The first time it would replace a different file, such as the stock
+config from a package, it keeps that file next to the new one as `*.orig`.
 
+- **Login screen** (`greetd/config.toml`): tuigreet on VT 1. It remembers the last user and
+  launches `start-hyprland`.
 - **TLP** (`tlp.d/10-battery-care.conf`): power saving, and both batteries charge only between
   75% and 80% to slow wear. For a full charge before a trip, use **Charge to 100%** in the
   battery popup, or run `sudo tlp fullcharge BAT0 && sudo tlp fullcharge BAT1`. Plain

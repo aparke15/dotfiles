@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# system-level setup: battery care (TLP), zram swap, package-cache cleanup, firmware updates.
+# system-level setup: login screen (greetd), battery care (TLP), zram swap, package-cache cleanup,
+# firmware updates.
 # files in system/ are COPIED into /etc (not stowed): /home is a separate volume, and some of
 # these are read at boot before /home is mounted, so a symlink into the repo would dangle.
+# copies are also root-owned, so nothing running as your user can change them.
 # safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd
 
-# copy config files
+# copy config files. the first time one would replace a different file (e.g. a package's stock
+# config), that file is kept as *.orig. a symlink (from the old stow setup) is just replaced.
 while IFS= read -r -d '' f; do
-  sudo install -Dm644 "$f" "/${f#system/}"
-  echo "installed /${f#system/}"
+  dest="/${f#system/}"
+  if [[ -f "$dest" && ! -L "$dest" && ! -e "$dest.orig" ]] && ! sudo cmp -s "$f" "$dest"; then
+    sudo cp -a "$dest" "$dest.orig"
+    echo "backed up $dest to $dest.orig"
+  fi
+  sudo install -Dm644 "$f" "$dest"
+  echo "installed $dest"
 done < <(find system -type f -print0)
 
 # TLP: power saving + charge thresholds. it manages radios itself, so mask systemd-rfkill

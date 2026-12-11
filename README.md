@@ -53,7 +53,9 @@ Each can also be run on its own:
 Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or newer. It works from
 a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
 scripts, and parses the greetd and Starship TOML, Waybar and SwayNC JSON/JSONC, and Fontconfig XML.
-The `bar-menu`, `sys-update`, and `session` tests use temporary state and mock desktop commands.
+The `bar-menu`, `sys-update`, `session`, `scratch-term`, and `dev-session` tests use temporary state
+and mock desktop commands. With `tmux` installed, `tmux.conf` and `dev-session` are also tested on a
+private tmux server.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
 Hyprland Lua syntax, and `desktop-file-validate` for desktop entries. Zsh uses `zsh -n`. The XML
@@ -74,6 +76,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history |
 | `eww` | `~/.config/eww/` | widgets: the power menu and the bar popups (`eww.yuck` layout, `eww.scss` gruvbox styles) |
 | `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
+| `tmux` | `~/.config/tmux/tmux.conf` | gruvbox status bar, `Ctrl + Space` prefix, Wayland clipboard: [Persistent terminals](#how-the-desktop-fits-together) |
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc` / `.node-version` |
@@ -95,6 +98,8 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
+| `scratch-term` | `SUPER + SHIFT + Return` | shows or hides the persistent terminal: kitty in the scratchpad, attached to the tmux session `main` |
+| `dev-session` | you, tmux `prefix + f` | fzf project switcher: one tmux session per project |
 | `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one; cancelling with `Esc` changes nothing |
 | `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
@@ -289,10 +294,33 @@ get two lock screens. The session also locks before sleep.
   - VS Code reopens its own windows.
   - Brave does too, if *Settings → On startup → Continue where you left off* is on.
   - kitty windows reopen in their folder, but programs that were running inside them don't.
-  - One-off windows (the update terminal, task manager, nmtui, password prompts) are never
-    restored: see `EXCLUDE` in `bin/.local/bin/session`. Neither are windows opened by a script
+  - One-off windows (the update terminal, task manager, nmtui, password prompts) and the
+    persistent terminal (tmux keeps it, see below) are never restored: see `EXCLUDE` in `bin/.local/bin/session`. Neither are windows opened by a script
     (Python, node, a shell), because only the interpreter's name would be saved.
 - `session list` shows what's saved.
+
+**Persistent terminals** (`tmux`): for dev servers, test watchers, SSH and anything else that should
+outlive its window.
+
+- `SUPER + SHIFT + Return` (`scratch-term`) opens a floating kitty window in the scratchpad
+  (`special:scratch`), attached to the tmux session `main`. Pressing it again hides or shows it. If
+  you moved the window to another workspace, it focuses it there.
+- tmux runs separately from kitty and Hyprland, so closing the window or restarting Hyprland leaves
+  everything in it running, and the same key re-attaches. A reboot does end it.
+- The window's class, `dev-scratch`, is in three places: `scratch-term`, the window rule in
+  `hyprland.lua`, and `EXCLUDE` in `session`.
+- `dev-session` switches projects, inside tmux (`prefix + f`) or from any terminal. It lists folders
+  up to two levels deep in `~/src`, `~/projects` and `~/work`, plus `~/dotfiles` (change `ROOTS` at
+  the top of the script). Folders inside a git repo aren't listed.
+- Each project gets a session named after its folder (`api`, or `work/api` if another `api` is open).
+  The first time:
+  - a project with a `package.json` or `mise.toml` gets the windows `editor`, `server` and `shell`
+  - one with a `.tmux-layout.sh` can set up its own. `dev-session` asks before running it, because
+    it's code from the repo. It runs in the project folder with the session name as `$1`, e.g.
+    `tmux new-window -t "$1:" -n tests "npm test -- --watch"`.
+- After a Hyprland restart, new tmux windows get the new `WAYLAND_DISPLAY` and
+  `HYPRLAND_INSTANCE_SIGNATURE`. Shells that were already running keep the old ones, so run
+  `hyprctl` from a new window.
 
 **Notifications and desktop portals** run as systemd user services. At login, `hyprland.lua`
 imports the session environment into D-Bus and systemd, starts `swaync.service`, then restarts

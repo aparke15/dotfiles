@@ -50,7 +50,8 @@ PREF = f"{DIR}/reopen-after-restart"
 # one-off or helper windows that shouldn't come back
 EXCLUDE = {"sys-update", "sysmon", "nmtui", "session-test", "kitty-config-test",
            "polkit-gnome-authentication-agent-1", "xdg-desktop-portal-gtk", "wofi", "pinentry",
-           "org.freedesktop.impl.portal.desktop.gtk", "dev.dotfiles.TaskbarOptions"}
+           "org.freedesktop.impl.portal.desktop.gtk", "dev.dotfiles.TaskbarOptions",
+           "dev-scratch"}   # scratch-term: tmux keeps it, re-attach with SUPER + SHIFT + Return
 # programs that run someone else's script: without its arguments, the command means nothing
 INTERPRETER = re.compile(r"(python|pypy|lua|ruby|perl|electron)[\d.]*|luajit|node|nodejs|deno|bun|"
                          r"java|gjs|zsh|bash|fish|sh|dash|nu|xonsh")

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# the persistent terminal (SUPER + SHIFT + Return): a kitty window in the scratchpad, attached to
+# the tmux session "main". closing the window or restarting Hyprland leaves tmux and everything
+# in it running; the next press re-attaches.
+#   no window yet       open one in the scratchpad
+#   in the scratchpad   show / hide the scratchpad
+#   moved elsewhere     focus it where it is
+set -euo pipefail
+
+CLASS=dev-scratch   # also in hyprland.lua (window rule) and session (EXCLUDE)
+
+die() { echo "scratch-term: $1" >&2; notify-send -a scratch-term "scratch-term" "$1" || true; exit 1; }
+
+command -v tmux >/dev/null || die "tmux isn't installed"
+clients="$(hyprctl clients -j)" || die "can't reach Hyprland"
+read -r address workspace < <(jq -r --arg class "$CLASS" \
+  'first(.[] | select(.mapped and .class == $class)) | "\(.address) \(.workspace.name)"' <<<"$clients") || true
+
+if [[ -z "$address" ]]; then
+  action="hl.dsp.exec_cmd(\"kitty --class $CLASS -e tmux new-session -A -s main\", { workspace = \"special:scratch\" })"
+elif [[ "$workspace" == special:scratch ]]; then
+  action='hl.dsp.workspace.toggle_special("scratch")'
+else
+  action="hl.dsp.focus({ window = \"address:$address\" })"
+fi
+hyprctl dispatch "$action" >/dev/null

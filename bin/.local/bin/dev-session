@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# switch to a project's tmux session, creating it the first time. works in and out of tmux
+# (inside: prefix + f opens it in a popup).
+#   dev-session         pick a project with fzf
+#   dev-session <dir>   go straight to that folder's session
+#
+# a new session gets one shell, or:
+#   - package.json or mise.toml in the project: windows "editor", "server" and "shell"
+#   - .tmux-layout.sh in the project: asks first (it's code from the repo), then runs it there
+#     with the session as $1, e.g.:  tmux new-window -t "$1:" -n tests "npm test -- --watch"
+set -euo pipefail
+
+# folders to look in, two levels deep. a root that is a git repo is itself the project.
+ROOTS=("$HOME/src" "$HOME/projects" "$HOME/work" "$HOME/dotfiles")
+
+die() { echo "dev-session: $1" >&2; exit 1; }
+
+projects() {
+  local root dir
+  for root in "${ROOTS[@]}"; do
+    [[ -d "$root" ]] || continue
+    if [[ -e "$root/.git" ]]; then
+      printf '%s\n' "$root"
+      continue
+    fi
+    while IFS= read -r dir; do
+      dir="${dir%/}"
+      [[ -e "${dir%/*}/.git" ]] || printf '%s\n' "$dir"   # skip folders inside a repo
+    done < <(fd --type d --max-depth 2 . "$root" | sort)
+  done
+}
+
+pick() {
+  local list choice status=0 tilde='~'
+  mapfile -t list < <(projects)
+  ((${#list[@]})) || die "no projects in ${ROOTS[*]}"
+  # --height: the shell's FZF_DEFAULT_OPTS would use only part of the popup
+  choice="$(printf '%s\n' "${list[@]/#"$HOME"/$tilde}" |
+    fzf --height=100% --prompt='project> ' --scheme=path)" || status=$?
+  case "$status" in
+    0) printf '%s\n' "${choice/#"$tilde"/"$HOME"}" ;;
+    1 | 130) ;;   # nothing matched, or Esc
+    *) die "fzf failed" ;;
+  esac
+}
+
+command -v tmux >/dev/null || die "tmux isn't installed"
+for cmd in fzf fd; do
+  (($#)) || command -v "$cmd" >/dev/null || die "$cmd isn't installed"
+done
+
+dir="${1:-$(pick)}"
+[[ -n "$dir" ]] || exit 0
+cd -P -- "$dir" || exit 1   # tmux starts the session in our folder
+
+# the session is named after the folder. if another folder already has that name, put the parent
+# in front (work/api), and so on up. tmux gives some characters a meaning, so only keep plain ones.
+declare -A taken=()
+while IFS=$'\t' read -r name path; do
+  taken["$name"]="$path"
+done < <(tmux list-sessions -F $'#{session_name}\t#{session_path}' 2>/dev/null)
+
+name="" rest="$PWD"
+while [[ -n "$rest" ]]; do
+  part="${rest##*/}"
+  rest="${rest%/*}"
+  name="${part//[^[:alnum:]_-]/_}${name:+/$name}"
+  [[ "${taken["$name"]:-$PWD}" == "$PWD" ]] && break
+done
+
+if [[ -z "${taken["$name"]:-}" ]]; then
+  tmux new-session -d -s "$name"
+  if [[ -f .tmux-layout.sh ]]; then
+    read -rp "run $PWD/.tmux-layout.sh to set up the windows? [y/N] " answer || answer=n
+    if [[ "$answer" == [yY]* ]]; then
+      bash ./.tmux-layout.sh "$name" || die "the layout script failed (session $name is open anyway)"
+    fi
+  elif [[ -f package.json || -f mise.toml ]]; then
+    tmux rename-window -t "=$name:" editor
+    tmux new-window -d -t "=$name:" -n server
+    tmux new-window -d -t "=$name:" -n shell
+  fi
+fi
+
+if [[ -n "${TMUX:-}" ]]; then
+  tmux switch-client -t "=$name"
+else
+  exec tmux attach-session -t "=$name"
+fi

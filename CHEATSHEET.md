@@ -119,12 +119,15 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `cat file` | bat with syntax highlighting |
 | `rg text` | ripgrep, including hidden files (not `.git`) |
 | `fda name` | fd, including hidden and ignored files |
-| `gs` | `git status -sb` |
+| `gs` / `gst` | `git status -sb` / `git status` |
+| `g`, `ga`, `gc`, `gco`, `gsw`, `gd`, `gl`, `gp`, `glog` | short git aliases (defined in `~/.zshrc`) |
 | `gds` | plain unified git diff, no pager/delta/difftastic |
 | `git dft` | git diff through difftastic |
 | a folder name on its own | cd into it |
 
-Projects with an `.nvmrc` switch Node automatically when you `cd` in.
+**mise** manages Node (`lts`) and `pnpm` (`latest`) via `~/.config/mise/config.toml`. Projects
+with an `.nvmrc` or `.node-version` switch Node automatically on `cd` (and switch back when you
+leave); run `mise install` if a project asks for a version you haven't installed yet.
 
 ## Common tasks
 

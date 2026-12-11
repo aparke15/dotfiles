@@ -9,6 +9,7 @@ packages=(
   hypr
   kanshi
   kitty
+  mise
   swaync
   waybar
   wofi

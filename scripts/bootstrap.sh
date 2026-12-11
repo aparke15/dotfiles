@@ -14,48 +14,50 @@ fi
 pkgs=(
   # hypr stack
   hyprland hyprpaper hyprlock hypridle hyprsunset waybar wofi swaync hyprshot
-  wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland
+  wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
   polkit-gnome pipewire pipewire-pulse wireplumber pavucontrol   # pipewire-pulse: waybar volume + pactl
   networkmanager nm-connection-editor
+  bluez bluez-utils blueman
   brightnessctl playerctl kitty kanshi jq
   xorg-xwayland
 
   # used directly by the scripts in bin/ (bar popups, sys-update, power menu)
-  python libnotify libpulse
+  python libnotify libpulse btop
   python-gobject libadwaita   # bar-menu settings: the Taskbar options window
 
   # theming/fonts
   noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd inter-font
-  qt6ct qt5ct kvantum nwg-look ttf-fira-code
+  qt6ct qt5ct kvantum nwg-look ttf-firacode-nerd
 
   # dev ergonomics
   zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship
   fzf ripgrep fd bat git-delta difftastic zoxide eza
 
   # firewall
-  ufw nftables
+  ufw
 
   # misc
   nautilus gvfs gvfs-afc gvfs-mtp file-roller gnome-calendar
   curl git stow
   base-devel
-  greetd greetd-tuigreet
+  greetd greetd-tuigreet gnome-keyring
 )
 
 sudo pacman -S --needed "${pkgs[@]}"
 
-# enable core services
 sudo systemctl enable --now NetworkManager
-sudo systemctl enable --now nftables || true
 
-# ufw (safe defaults), first run only: re-running bootstrap keeps any rules you've added.
-# don't fail bootstrap if kernel/modules aren't ready yet
-if ! sudo ufw status 2>/dev/null | grep -q '^Status: active'; then
-  sudo ufw --force reset || true
-  sudo ufw default deny incoming || true
-  sudo ufw default allow outgoing || true
-  sudo ufw --force enable || true
+# retire the standalone firewall unit enabled by older bootstrap runs
+if systemctl is-enabled --quiet nftables.service || systemctl is-active --quiet nftables.service; then
+  sudo systemctl disable --now nftables.service
 fi
+
+# use UFW's packaged defaults on fresh installs and keep saved rules and policies on re-runs
+ufw_status="$(sudo env LC_ALL=C ufw status)"
+if [[ "$ufw_status" == 'Status: inactive' ]]; then
+  sudo ufw --force enable
+fi
+sudo systemctl enable --now ufw.service
 
 # oh-my-zsh (optional dependency for your stowed custom)
 if [ ! -d "$HOME/.oh-my-zsh" ]; then
@@ -78,7 +80,6 @@ fi
 aur_pkgs=(
   brave-bin
   visual-studio-code-bin
-  ttf-firacode-nerd
   eww               # widgets (power menu)
 )
 

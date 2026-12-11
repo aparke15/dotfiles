@@ -23,11 +23,24 @@ packages=(
 # plain stow leaves existing links alone. (not stow -R: that unlinks and relinks everything,
 # and Hyprland's auto-reload can catch ~/.config/hypr missing and fall back to a default config.)
 # if stow reports a conflict, a real file is in the way of a link: move it aside and re-run.
-stow "${packages[@]}"
+stow -t "$HOME" "${packages[@]}"
 
 # remove links left behind by files that were deleted from the repo
-repo="$(pwd)"
-find "$HOME" -maxdepth 1 -xtype l -lname "*${repo#$HOME/}/*" -print -delete
-find "$HOME/.config" "$HOME/.local/bin" "$HOME/.local/share/applications" -maxdepth 2 \
-  -xtype l -lname "*${repo#$HOME/}/*" -print -delete 2>/dev/null || true
+repo="$(pwd -P)"
+search_dirs=()
+for d in "$HOME/.config" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.oh-my-zsh/custom"; do
+  [[ -d "$d" ]] && search_dirs+=("$d")
+done
+
+while IFS= read -r -d '' link; do
+  if [[ "$(realpath -m "$link")" == "$repo"/* ]]; then
+    printf '%s\n' "$link"
+    rm -f "$link"
+  fi
+done < <(
+  find "$HOME" -maxdepth 1 -type l -xtype l -print0
+  if ((${#search_dirs[@]})); then
+    find "${search_dirs[@]}" -maxdepth 3 -type l -xtype l -print0
+  fi
+)
 echo "stowed: ${packages[*]}"

@@ -28,7 +28,8 @@ hl.env("XCURSOR_THEME", "phinger-cursors-gruvbox-material")
 hl.env("XCURSOR_SIZE", "24")
 -- greetd starts Hyprland without the shell's PATH, so add ~/.local/bin for binds and
 -- everything Hyprland launches (guarded: hyprctl reload re-runs this file)
-local user_bin = os.getenv("HOME") .. "/.local/bin"
+local home     = os.getenv("HOME")
+local user_bin = home .. "/.local/bin"
 if not string.find(":" .. os.getenv("PATH") .. ":", ":" .. user_bin .. ":", 1, true) then
     hl.env("PATH", user_bin .. ":" .. os.getenv("PATH"))
 end
@@ -138,7 +139,7 @@ hl.gesture({ fingers = 3, direction = "down", action = function() hl.plugin.over
 -- Hyprspace: macOS/GNOME-style workspace overview (github.com/KZDKM/Hyprspace)
 -- built by hand against the installed headers; rebuild (make all) after hyprland updates,
 -- otherwise hyprland refuses to load it and the overview just won't open.
-hl.plugin.load("/home/aaron/.local/lib/hyprland/Hyprspace.so")
+hl.plugin.load(home .. "/.local/lib/hyprland/Hyprspace.so")
 
 hl.config({
     plugin = {
@@ -188,22 +189,22 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hypridle")
 
     -- essentials: bar, notifications, widgets, displays
-    hl.exec_cmd("/home/aaron/.local/bin/bar-menu start")   -- waybar, with the config built from layouts.json
+    hl.exec_cmd("bar-menu start")   -- waybar, with the config built from layouts.json
     hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
-    -- hl.exec_cmd("sh -lc 'sleep 1; /home/aaron/.local/bin/wallpaper-apply'")
+    -- hl.exec_cmd("sh -lc 'sleep 1; wallpaper-apply'")
 
     -- clipboard history (read by cliphist list)
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
     -- after a sys-update reboot: health-check the session and report via notification
-    hl.exec_cmd("/home/aaron/.local/bin/sys-update check --auto")
+    hl.exec_cmd("sys-update check --auto")
 
     -- window session: reopen windows if the restart asked for it (power menu / sys-update),
     -- and save every 5 minutes
-    hl.exec_cmd("/home/aaron/.local/bin/session login")
-    hl.exec_cmd("/home/aaron/.local/bin/session autosave")
+    hl.exec_cmd("session login")
+    hl.exec_cmd("session autosave")
 end)
 
 ------------------------------
@@ -273,7 +274,7 @@ bind("SUPER + SHIFT + N", exec("swaync-client -d"),                    "System|D
 bind("SUPER + Escape",    exec("loginctl lock-session"),               "System|Lock") -- via hypridle's lock_cmd
 bind("SUPER + SHIFT + P", exec("~/.local/bin/power-menu toggle"),      "System|Power menu") -- wofi if eww is missing
 bind("SUPER + slash",     exec("~/.local/bin/keybinds-menu toggle"),   "System|Show these keybinds")
-bind("SUPER + SHIFT + B", exec("/home/aaron/.local/bin/wallpaper-apply"), "System|Re-apply wallpaper")
+bind("SUPER + SHIFT + B", exec("~/.local/bin/wallpaper-apply"),      "System|Re-apply wallpaper")
 bind("SUPER + SHIFT + C", exec("hyprctl reload"),                      "System|Reload Hyprland config")
 bind("SUPER + SHIFT + Escape", exec("~/.local/bin/eww-ok --reset"),    "System|Reset widgets (stuck overlay)", { submap_universal = true }) -- works inside submaps too
 

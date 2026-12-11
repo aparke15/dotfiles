@@ -15,12 +15,14 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sys-update"
 PENDING="$STATE/pending-check"
 HYPR_CONF="$HOME/.config/hypr/hyprland.lua"
 IDLE_CONF="$HOME/.config/hypr/hypridle.conf"
+PAPER_CONF="$HOME/.config/hypr/hyprpaper.conf"
+GREETD_CONF="/etc/greetd/config.toml"
 PLUGIN_SO="$HOME/.local/lib/hyprland/Hyprspace.so"
 PLUGIN_ABI="$HOME/.local/lib/hyprland/Hyprspace.abi"   # abiHash it was built against
 PLUGIN_SRC="$HOME/src/Hyprspace"
 PLUGIN_REPO="https://github.com/KZDKM/Hyprspace"
 
-# packages whose updates most often break the desktop; called out and given rollback commands
+# packages whose updates most often break the desktop; called out before and after the update
 WATCH=(hyprland hyprlang hyprutils hyprcursor hyprgraphics aquamarine hyprwayland-scanner
        hypridle hyprlock hyprpaper hyprland-guiutils xdg-desktop-portal-hyprland
        waybar swaync wofi kitty greetd greetd-tuigreet mesa vulkan-intel
@@ -35,7 +37,8 @@ WARNS=0
 # ---------- output helpers ----------
 if [[ -t 1 ]]; then B=$'\e[1m'; R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; D=$'\e[2m'; N=$'\e[0m'
 else B=; R=; G=; Y=; D=; N=; fi
-log()  { printf '%s\n' "$*" | sed 's/\x1b\[[0-9;]*m//g' >> "$LOG"; }
+strip_color() { sed 's/\x1b\[[0-9;]*m//g'; }
+log()  { printf '%s\n' "$*" | strip_color >> "$LOG"; }
 say()  { printf '%s\n' "$*"; log "$*"; }
 head_(){ say ""; say "${B}== $* ==${N}"; }
 ok()   { say "  ${G}ok${N}    $*"; }
@@ -45,7 +48,7 @@ info() { say "  ${D}$*${N}"; }
 ask()  { local a; read -r -p "$1 [y/N] " a; [[ "$a" == [yY]* ]]; }
 
 # ---------- version snapshots ----------
-snapshot() { pacman -Q > "$STATE/$1.pkgs"; }
+snapshot() { pacman -Q > "$1"; }
 
 changed_watched() {   # prints "name old new" for watched packages that changed
   local before="$1" after="$2" p o n
@@ -56,21 +59,78 @@ changed_watched() {   # prints "name old new" for watched packages that changed
   done
 }
 
-rollback_hint() {     # pacman -U command for watched packages, from the pre-update snapshot
-  local before="$STATE/before.pkgs" after files=() p o n f
-  [[ -f "$before" ]] || return 0
-  after="$(mktemp)"; pacman -Q > "$after"
-  while read -r p o n; do
-    f="$(ls /var/cache/pacman/pkg/"$p-$o"-*.pkg.tar.zst 2>/dev/null | grep -v '\.sig$' | head -1)"
-    [[ -n "$f" ]] && files+=("$f") || info "no cached package for $p $o"
-  done < <(changed_watched "$before" "$after")
-  rm -f "$after"
-  if ((${#files[@]})); then
-    say ""
-    say "${B}to roll back the desktop packages that changed in the last update:${N}"
-    say "  sudo pacman -U ${files[*]}"
-    printf 'sudo pacman -U %s\n' "${files[*]}" > "$STATE/rollback.sh"
-    info "(also saved to $STATE/rollback.sh)"
+shell_args() { # POSIX quoting because rollback.sh is invoked with sh
+  local arg
+  for arg; do printf " '%s'" "${arg//\'/\'\\\'\'}"; done
+}
+
+generate_rollback() {
+  local tx="$1" p old new cache prefix f cache_dirs
+  local caches=(/var/cache/pacman/pkg) files=() notes=()
+
+  # Include dependencies, removals, and new packages as well as the watchlist.
+  awk '
+    FILENAME == ARGV[1] { before[$1] = $2; next }
+    $1 in before {
+      if (before[$1] != $2) print $1, before[$1], $2
+      delete before[$1]
+      next
+    }
+    { print $1, "-", $2 }
+    END { for (p in before) print p, before[p], "-" }
+  ' "$tx/before.pkgs" "$tx/after.pkgs" | LC_ALL=C sort > "$tx/changes.pkgs" || return 1
+  [[ -s "$tx/changes.pkgs" ]] || return 0
+
+  if cache_dirs="$(pacman-conf CacheDir 2>/dev/null)" && [[ -n "$cache_dirs" ]]; then
+    mapfile -t caches <<< "$cache_dirs"
+  fi
+  while read -r p old new; do
+    if [[ "$old" == - ]]; then
+      notes+=("$p $new was newly installed and will need separate review for removal.")
+      continue
+    fi
+    for cache in "${caches[@]}"; do
+      # Package archive names omit the epoch. Match a real archive, including older compression formats.
+      prefix="${cache%/}/$p-${old#*:}-"
+      for f in "$prefix"*.pkg.tar{,.zst,.xz,.gz,.bz2,.lz4,.lrz,.lzo,.Z}; do
+        if [[ -f "$f" && "${f#"$prefix"}" != *-* ]]; then
+          files+=("$f")
+          continue 3
+        fi
+      done
+    done
+    notes+=("No cached archive for $p $old in: ${caches[*]}")
+  done < "$tx/changes.pkgs"
+
+  if ((${#notes[@]})); then
+    warn "Arch package rollback for this update is partial."
+    for new in "${notes[@]}"; do warn "$new"; done
+    printf '%s\n' "${notes[@]}" > "$tx/rollback-warnings.txt" || return 1
+  fi
+  if ((${#files[@]} == 0)); then
+    info "no cached Arch packages available to roll back for this update"
+    return 0
+  fi
+
+  {
+    printf '#!/bin/sh\n'
+    if ((${#notes[@]})); then
+      printf "printf '%%s\\\\n'"
+      shell_args "WARNING: Arch package rollback for this update is partial." "${notes[@]}"
+      printf ' >&2\n'
+    fi
+    printf 'exec sudo pacman -U --'
+    shell_args "${files[@]}"
+    printf '\n'
+  } > "$tx/rollback.sh" || return 1
+  ln -s -- "${tx##*/}/rollback.sh" "$STATE/rollback.sh"
+}
+
+rollback_hint() {
+  if [[ -f "$STATE/rollback.sh" ]]; then
+    local cmd
+    cmd="sh$(shell_args "$STATE/rollback.sh")"
+    info "rollback for the latest Arch package update: $cmd"
   fi
 }
 
@@ -109,39 +169,144 @@ preflight() {
 }
 
 # ---------- update ----------
+lock_update_state() {
+  if ! exec {update_lock}>"$STATE/update.lock" || ! flock -n "$update_lock"; then
+    fail "couldn't lock update state (another sys-update may be running)"
+    exit 1
+  fi
+}
+
 do_update() {
   head_ "updating"
-  snapshot before
-  cp "$STATE/before.pkgs" "$STATE/$STAMP.before.pkgs"
-  paru -Syu || { fail "paru -Syu failed — nothing else run. see output above."; exit 1; }
+  if ! rm -f -- "$STATE/rollback.sh" "$PENDING" ||
+     ! TRANSACTION="$(mktemp -d "$STATE/update-$STAMP.XXXXXXXX")" ||
+     ! snapshot "$TRANSACTION/before.pkgs"; then
+    fail "couldn't prepare the pre-update package snapshot"
+    return 1
+  fi
+
+  local status=0
+  paru -Syu || status=$?
+  if ! snapshot "$TRANSACTION/after.pkgs" || ! generate_rollback "$TRANSACTION"; then
+    fail "couldn't save rollback metadata for this update"
+  fi
+  if ((status)); then
+    fail "paru -Syu failed (exit $status). See output above."
+  fi
+  if ((FAILS)); then
+    rollback_hint
+    return 1
+  fi
+
   if command -v flatpak >/dev/null && [[ -n "$(flatpak list --app 2>/dev/null)" ]]; then
     flatpak update -y || warn "flatpak update failed"
   fi
-  snapshot after
 
   head_ "what changed"
-  local changed; changed="$(changed_watched "$STATE/before.pkgs" "$STATE/after.pkgs")"
+  local changed p o n
+  changed="$(changed_watched "$TRANSACTION/before.pkgs" "$TRANSACTION/after.pkgs")"
   if [[ -n "$changed" ]]; then
     while read -r p o n; do say "  $p  $o -> $n"; done <<< "$changed"
   else info "no desktop-critical packages changed"; fi
-  diff <(cat "$STATE/before.pkgs") <(cat "$STATE/after.pkgs") >> "$LOG" || true
+  diff "$TRANSACTION/before.pkgs" "$TRANSACTION/after.pkgs" >> "$LOG" || true
 }
 
 # ---------- pre-reboot verification ----------
+config_failed() {
+  fail "$1 (exit $2)"
+  if [[ -n "$3" ]]; then printf '%s\n' "$3" | sed 's/^/          /'; fi
+}
+
 check_hypr_config() {
-  local out errs
-  out="$(Hyprland --verify-config -c "$HYPR_CONF" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
-  # plugins aren't loaded in verify mode, so their options always look unknown: ignore those
-  errs="$(printf '%s\n' "$out" | sed -n '/Config parsing result:/,$p' | tail -n +2 \
-          | grep -v "unknown config key 'plugin\." | grep -v '^\s*$' || true)"
-  if [[ -z "$errs" ]]; then ok "hyprland.lua is valid for Hyprland $(Hyprland --version-json | jq -r .version)"
-  else fail "hyprland.lua has errors with the installed Hyprland:"; say "$errs" | sed 's/^/          /'; fi
+  local out line status=0 result=0 valid=0 overview=0 unexpected=0
+  local result_header='^=*[[:space:]]*Config parsing result:[[:space:]]*$'
+  local overview_key="^(.+:[0-9]+:[[:space:]]+)?unknown config key 'plugin\.overview\.[[:alnum:]_]+'[[:space:]]*$"
+  local startup_log='^(DEBUG|INFO|LOG|WARN)[[:space:]]*\]:'
+  out="$(Hyprland --verify-config -c "$HYPR_CONF" 2>&1)" || status=$?
+  log "$out"
+
+  while IFS= read -r line; do
+    if [[ $line =~ ^[[:space:]]*$ ]]; then
+      continue
+    elif (( result )); then
+      if [[ $line == 'config ok' ]]; then valid=1
+      elif [[ $line =~ $overview_key ]]; then overview=1
+      else unexpected=1; fi
+    elif [[ $line =~ $result_header ]]; then
+      result=1
+    elif [[ ! $line =~ $startup_log && $line != *"[Socket2::UnixImpl] Couldn't bind the Hyprland Socket 2."* ]]; then
+      unexpected=1
+    fi
+  done < <(strip_color <<< "$out")
+
+  # Verify mode leaves Hyprspace unloaded. Hyprland can return 1 for just these unknown keys.
+  if (( !unexpected && ((status == 0 && valid) || (status <= 1 && overview && !valid)) )); then
+    ok "hyprland.lua is valid for Hyprland $(Hyprland --version-json | jq -r .version)"
+  else
+    config_failed "hyprland.lua verification failed" "$status" "$out"
+  fi
+}
+
+daemon_config_errors() {
+  grep -Ei -q '^\[(ERR(OR)?|CRITICAL|FATAL)\]|^(ERR(OR)?|CRITICAL|FATAL)[[:space:]]|^[[:space:]]*(config (has )?errors?|failed parsing)'
 }
 
 check_idle_config() {
-  local errs
-  errs="$(timeout 2 hypridle -c "$IDLE_CONF" 2>&1 | grep -iE 'config error' || true)"
-  [[ -z "$errs" ]] && ok "hypridle.conf parses" || { fail "hypridle.conf errors:"; say "$errs" | sed 's/^/          /'; }
+  local out plain diagnostics status=0
+  local disconnected="[CRITICAL] Couldn't connect to a wayland compositor"
+  # hypridle parses before trying Wayland. Force that last step to fail without touching the session.
+  out="$(env -u WAYLAND_SOCKET WAYLAND_DISPLAY=/dev/null/sys-update timeout -k 1 2 hypridle -c "$IDLE_CONF" 2>&1)" || status=$?
+  log "$out"
+  plain="$(strip_color <<< "$out")"
+  diagnostics="$(grep -vxF "$disconnected" <<< "$plain")"
+  if { (( status == 0 )) && ! daemon_config_errors <<< "$plain"; } ||
+     { (( status == 1 )) &&
+       [[ $plain == "[LOG] Using config file: $IDLE_CONF"$'\n'*"Registered timeout rule"*"$disconnected" ]] &&
+       ! daemon_config_errors <<< "$diagnostics"; }; then
+    ok "hypridle.conf parses"
+  else
+    config_failed "hypridle.conf verification failed" "$status" "$out"
+  fi
+}
+
+check_paper_config() {
+  if [[ ! -r "$PAPER_CONF" ]]; then
+    fail "can't read $PAPER_CONF"
+    return
+  fi
+  local out plain diagnostics status=0
+  local disconnected='ERR from hyprtoolkit ]: Wayland platform cannot start: wl_display_connect failed (is a wayland compositor running?)'
+  out="$(env -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=/dev/null/sys-update \
+    timeout -k 1 2 hyprpaper -c "$PAPER_CONF" 2>&1)" || status=$?
+  log "$out"
+  plain="$(strip_color <<< "$out")"
+  diagnostics="$(grep -vxF "$disconnected" <<< "$plain")"
+  if (( status != 0 )) || daemon_config_errors <<< "$diagnostics"; then
+    config_failed "hyprpaper.conf verification failed" "$status" "$out"
+  else
+    ok "hyprpaper.conf parses"
+  fi
+}
+
+check_greetd_config() {
+  local out status=0
+  out="$(python3 - "$GREETD_CONF" 2>&1 <<'PY'
+import sys
+import tomllib
+
+try:
+    with open(sys.argv[1], "rb") as config:
+        tomllib.load(config)
+except (OSError, ValueError) as error:
+    sys.exit(str(error))
+PY
+  )" || status=$?
+  if (( status == 0 )); then
+    ok "$GREETD_CONF parses as TOML"
+  else
+    log "$out"
+    config_failed "$GREETD_CONF TOML verification failed" "$status" "$out"
+  fi
 }
 
 check_kernels() {
@@ -159,7 +324,7 @@ check_kernels() {
 }
 
 check_grub() {
-  local before="$STATE/before.pkgs" after="$STATE/after.pkgs"
+  local before="$TRANSACTION/before.pkgs" after="$TRANSACTION/after.pkgs"
   [[ -f "$before" && -f "$after" ]] || return 0
   if ! diff <(grep '^grub ' "$before") <(grep '^grub ' "$after") >/dev/null; then
     warn "grub was updated. arch doesn't reinstall it for you; grub's own docs say to run:"
@@ -170,7 +335,11 @@ check_grub() {
 }
 
 build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
-  local abi; abi="$(Hyprland --version-json | jq -r .abiHash)"
+  local abi staged
+  if ! abi="$(Hyprland --version-json | jq -er '.abiHash | strings | select(length > 0)')"; then
+    fail "couldn't determine the installed Hyprland ABI"
+    return 1
+  fi
   if [[ -f "$PLUGIN_ABI" && "$(<"$PLUGIN_ABI")" == "$abi" && -f "$PLUGIN_SO" ]]; then
     ok "Hyprspace already built for this Hyprland"; return 0
   fi
@@ -180,10 +349,21 @@ build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
   fi
   git -C "$PLUGIN_SRC" pull -q --ff-only || warn "couldn't update Hyprspace source; building what's there"
   if make -C "$PLUGIN_SRC" all >>"$LOG" 2>&1; then
-    mkdir -p "$(dirname "$PLUGIN_SO")"
     # copy then rename: never overwrite the .so the running Hyprland has loaded
-    cp "$PLUGIN_SRC/Hyprspace.so" "$PLUGIN_SO.new" && mv -f "$PLUGIN_SO.new" "$PLUGIN_SO"
-    echo "$abi" > "$PLUGIN_ABI"
+    if ! mkdir -p "${PLUGIN_SO%/*}" || ! staged="$(mktemp "$PLUGIN_SO.XXXXXXXX")"; then
+      fail "couldn't stage the Hyprspace plugin"
+      return 1
+    fi
+    if ! cp -- "$PLUGIN_SRC/Hyprspace.so" "$staged" >>"$LOG" 2>&1 ||
+       ! mv -fT -- "$staged" "$PLUGIN_SO" >>"$LOG" 2>&1; then
+      rm -f -- "$staged"
+      fail "couldn't install Hyprspace (log: $LOG)"
+      return 1
+    fi
+    if ! printf '%s\n' "$abi" > "$PLUGIN_ABI"; then
+      fail "couldn't write the Hyprspace ABI stamp"
+      return 1
+    fi
     ok "Hyprspace rebuilt for Hyprland $(Hyprland --version-json | jq -r .version)"
   else
     warn "Hyprspace doesn't build against this Hyprland yet (log: $LOG)."
@@ -195,7 +375,7 @@ build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
 check_pacnew() {
   local files; files="$(pacdiff -o 2>/dev/null || true)"
   if [[ -z "$files" ]]; then ok "no .pacnew/.pacsave files"
-  else warn "config files with pending .pacnew/.pacsave (merge with: sudo DIFFPROG='code -d --wait' pacdiff):"
+  else warn "config files with pending .pacnew/.pacsave (merge with: sudo DIFFPROG=vimdiff pacdiff):"
        say "$files" | sed 's/^/          /'; fi
 }
 
@@ -203,6 +383,8 @@ verify() {
   head_ "checking before reboot"
   check_hypr_config
   check_idle_config
+  check_paper_config
+  check_greetd_config
   check_kernels
   build_plugin
   check_pacnew
@@ -288,9 +470,10 @@ case "${1:-}" in
       post_check > /dev/null
       record check
       if (( FAILS )); then
-        rollback_hint > /dev/null
+        note="Run sys-update check in a terminal for details."
+        if [[ -f "$STATE/rollback.sh" ]]; then note+=" Rollback: $STATE/rollback.sh"; fi
         notify-send -u critical "sys-update: $FAILS problem(s) after update" \
-          "Run sys-update check in a terminal for details. Rollback: $STATE/rollback.sh"
+          "$note"
       else
         note=""; (( WARNS )) && note=" ($WARNS warning(s): run sys-update check)"
         notify-send "sys-update" "Update looks good: session is healthy$note"
@@ -302,6 +485,7 @@ case "${1:-}" in
     exit $(( FAILS > 0 ))
     ;;
   verify)
+    lock_update_state
     verify; record verify; summary; exit $(( FAILS > 0 ))
     ;;
   watchlist)
@@ -310,7 +494,12 @@ case "${1:-}" in
   ""|update)
     preflight
     ask "update now?" || exit 0
-    do_update
+    lock_update_state
+    if ! do_update; then
+      record update
+      summary
+      exit 1
+    fi
     record update
     verify
     check_grub
@@ -318,7 +507,7 @@ case "${1:-}" in
     summary
     if (( FAILS )); then
       say ""
-      say "${R}don't reboot yet.${N} fix the problems above (or roll back), then run: sys-update verify"
+      say "${R}don't reboot yet.${N} fix the problems above, then run: sys-update verify"
       rollback_hint
       exit 1
     fi

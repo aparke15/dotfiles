@@ -328,16 +328,19 @@ format: one update left the session on a default config. It walks through:
 1. **Pre-flight**: refuses to run as root; warns on battery; needs 5G free and network; shows Arch
    news (read anything about manual intervention); lists pending updates and calls out
    desktop-critical ones (Hyprland stack, waybar, kernels, mesa, grub, greetd, …).
-2. **Update**: `paru -Syu` (repo + AUR, interactive), then `flatpak update`. Package versions
-   before and after are saved.
+2. **Update**: `paru -Syu` (repo + AUR, interactive), then `flatpak update`. Each Arch update
+   saves its own package snapshots and rollback metadata.
 3. **Verify before reboot**:
    - `hyprland.lua` is checked with the **new** Hyprland (`Hyprland --verify-config`).
-   - `hypridle.conf` is checked too.
+   - `hypridle.conf` and `hyprpaper.conf` are checked with the installed daemons.
+   - `/etc/greetd/config.toml` is checked for valid TOML syntax.
    - Every installed kernel has a matching `/boot/vmlinuz-*` and a newer initramfs.
    - Hyprspace is rebuilt if Hyprland's ABI changed.
    - You're warned if grub was updated (Arch doesn't reinstall it), and about `.pacnew` files.
-4. If anything **failed**, it says don't reboot and prints a `sudo pacman -U …` rollback command
-   for the desktop packages that changed (also saved to `~/.local/state/sys-update/rollback.sh`).
+4. If anything **failed**, it says don't reboot and points to
+   `~/.local/state/sys-update/rollback.sh` when previous package archives are available.
+   The script covers all changed Arch packages with cached archives and warns about any
+   missing archives or newly installed packages that need separate review.
 5. Otherwise it offers to **reboot**. At the next login it **health-checks the session**
    automatically and sends a notification.
 

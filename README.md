@@ -312,7 +312,7 @@ managers open at 1200x800; kitty is slightly transparent; Brave is always opaque
 
 zsh with oh-my-zsh (only the `git` plugin), system-installed autosuggestions and syntax
 highlighting, fzf, and a starship prompt. `~/.zshenv` adds `~/.local/bin` to `PATH` and sets
-`EDITOR="code --wait"`.
+`VISUAL`/`EDITOR` (`code --wait` in a local graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
 
 - **nvm** loads normally. `~/.config/zsh/nvm-auto-use.zsh` switches Node when you `cd` into a
   project with an `.nvmrc`, installing the version if needed and enabling corepack. It does

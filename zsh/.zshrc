@@ -67,7 +67,7 @@ alias fda='fd --hidden --follow --no-ignore'
 alias cat='bat -pp'  # -pp = plain pager: preserves colors, no wrapping
 
 # git diffs: delta (pager) + difftastic (interactive filter) are set in ~/.gitconfig
-alias gds='git -c diff.external= difftool --no-prompt'  # use diffs without delta if needed
+alias gds='git --no-pager diff --no-ext-diff'  # use diffs without delta if needed
 
 # --- prompt via starship ---
 eval "$(starship init zsh)"

@@ -120,7 +120,8 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `rg text` | ripgrep, including hidden files (not `.git`) |
 | `fda name` | fd, including hidden and ignored files |
 | `gs` | `git status -sb` |
-| `gds` | git diff without delta/difftastic |
+| `gds` | plain unified git diff, no pager/delta/difftastic |
+| `git dft` | git diff through difftastic |
 | a folder name on its own | cd into it |
 
 Projects with an `.nvmrc` switch Node automatically when you `cd` in.

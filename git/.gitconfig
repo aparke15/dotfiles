@@ -6,6 +6,8 @@
 [delta]
 	navigate = true
 [interactive]
-	diffFilter = difft --color=always --display side-by-side
+	diffFilter = delta --color-only
 [init]
 	defaultBranch = main
+[alias]
+	dft = -c diff.external=difft diff

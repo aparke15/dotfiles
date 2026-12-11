@@ -20,11 +20,6 @@ fi
 ac_val="0"
 [[ -f "$ac_path" ]] && ac_val="$(cat "$ac_path" 2>/dev/null || echo 0)"
 
-# bail on ac for both actions (keeps behavior symmetric)
-if [[ "$ac_val" == "1" ]]; then
-  exit 0
-fi
-
 # panel backlight via sysfs; fallback name
 dev="$(ls /sys/class/backlight 2>/dev/null | head -n1 || true)"
 dev="${dev:-intel_backlight}"
@@ -33,17 +28,21 @@ state="${XDG_RUNTIME_DIR:-/run/user/$UID}/.hypridle-bright"
 
 case "$act" in
   dim)
+    # only dim on battery; on AC there is nothing to save or lower
+    if [[ "$ac_val" == "1" ]]; then
+      exit 0
+    fi
     cur="$(brightnessctl --device="$dev" g)"
     printf "%s:%s\n" "$dev" "$cur" > "$state"
     brightnessctl --device="$dev" set 20%
     ;;
   restore)
+    # restore regardless of AC state, but only if we actually dimmed earlier;
+    # with no saved state this is a no-op (never force a hardcoded level)
     if [[ -f "$state" ]]; then
       IFS=: read -r sdev cur < "$state"
       brightnessctl --device="${sdev:-$dev}" set "$cur"
       rm -f "$state"
-    else
-      brightnessctl --device="$dev" set 80%
     fi
     ;;
   *)

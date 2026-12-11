@@ -9,12 +9,10 @@
 Reads /proc and /sys directly (no extra tools). Sensors are found by hwmon name, since the
 hwmonN numbers can change between boots: coretemp (CPU), nvme (SSD), thinkpad (fan).
 """
-import ctypes
 import glob
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -202,8 +200,10 @@ def popup_open():
 
 def waybar():
     s = Sampler()
+    delay = 0.4                  # first sample promptly, then every 3 s
     while True:
-        time.sleep(3)
+        time.sleep(delay)
+        delay = 3
         total, _, _ = s.sample(with_procs=False)
         t, m, f = temps(), memory(), fan()
         temp = t["cpu"] or 0

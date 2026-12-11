@@ -2,7 +2,7 @@
 
 # --- core opts ---
 setopt autocd extendedglob interactivecomments
-setopt inc_append_history share_history hist_ignore_all_dups hist_reduce_blanks
+setopt share_history hist_ignore_all_dups hist_reduce_blanks
 
 HISTFILE=~/.zsh_history
 HISTSIZE=200000
@@ -32,19 +32,14 @@ if [ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]; th
   ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
 fi
 
-# syntax highlighting (must be last)
-if [ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]; then
-  source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-fi
-
-
 # --- fzf: keybindings/completion ---
 [ -f /usr/share/fzf/key-bindings.zsh ] && source /usr/share/fzf/key-bindings.zsh
 [ -f /usr/share/fzf/completion.zsh ] && source /usr/share/fzf/completion.zsh
 export FZF_DEFAULT_COMMAND='fd --hidden --follow --exclude .git'
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
 # nicer preview with bat if present
-export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border --preview "bat --style=numbers --color=always --line-range=:300 {} 2>/dev/null"'
+export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border'
+export FZF_CTRL_T_OPTS='--preview "bat --style=numbers --color=always --line-range=:300 {} 2>/dev/null"'
 
 # --- aliases ---
 alias gs='git status -sb'
@@ -88,3 +83,8 @@ esac
 
 # --- speed tips ---
 # if you ever add slow stuff, profile load with: zmodload zsh/zprof; zprof
+
+# syntax highlighting (must be last: after fzf, zoxide, starship, nvm)
+if [ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]; then
+  source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi

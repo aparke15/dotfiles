@@ -23,7 +23,7 @@ close_all() {
   local wins=() p
   for p in "${POPUPS[@]}"; do wins+=("popup-$p"); done
   eww close "${wins[@]}" popup-backdrop >/dev/null 2>&1 || true
-  hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null
+  hyprctl dispatch 'hl.dsp.submap("reset")' >/dev/null 2>&1 || true
 }
 
 open_popup() {
@@ -52,7 +52,10 @@ open_popup() {
   [[ -x "$hook" ]] && "$hook" refresh >/dev/null 2>&1
 
   eww open popup-backdrop --screen "$screen"
-  eww open "popup-$name" --screen "$screen" --anchor "top left" --pos "${x}x${GAP}"
+  if ! eww open "popup-$name" --screen "$screen" --anchor "top left" --pos "${x}x${GAP}"; then
+    close_all
+    return 1
+  fi
   hyprctl dispatch 'hl.dsp.submap("popup")' >/dev/null
 
   [[ -x "$hook" ]] && { "$hook" open >/dev/null 2>&1 & }

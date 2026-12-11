@@ -18,7 +18,8 @@
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("MOZ_ENABLE_WAYLAND", "1")                  -- firefox wayland
-hl.env("QT_QPA_PLATFORM", "wayland")               -- qt wayland backend
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")           -- prefer Wayland, fall back to XWayland
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")            -- qt theming via qt6ct
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("GTK_THEME", "Gruvbox-Yellow-Dark-Compact-Medium") -- you can switch later via nwg-look
@@ -175,16 +176,16 @@ hl.window_rule({
 -- autostart services
 ------------------------------
 hl.on("hyprland.start", function()
-    -- give systemd/D-Bus services the session environment (portals need it), THEN start swaync
-    -- as its systemd service. one owner: D-Bus also starts that same service on demand, so
-    -- launching swaync directly as well raced it and left a failed swaync.service.
-    hl.exec_cmd("sh -c 'dbus-update-activation-environment --systemd --all && systemctl --user start swaync.service'")
-    -- portals are required for screenshots/screen-share/file pickers
+    -- Import the session environment before starting swaync and refreshing the portals.
+    -- Restart the Hyprland backend before the main portal discovers its backends.
+    hl.exec_cmd([[sh -c 'dbus-update-activation-environment --systemd --all && {
+        systemctl --user start swaync.service
+        systemctl --user restart xdg-desktop-portal-hyprland.service
+        systemctl --user restart xdg-desktop-portal.service
+    }']])
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
-    hl.exec_cmd("/usr/lib/xdg-desktop-portal -r")
-    hl.exec_cmd("/usr/lib/xdg-desktop-portal-hyprland")
     hl.exec_cmd("hyprpaper")
-    hl.exec_cmd("hypridle --verbose")
+    hl.exec_cmd("hypridle")
 
     -- essentials: bar, notifications, widgets, displays
     hl.exec_cmd("/home/aaron/.local/bin/bar-menu start")   -- waybar, with the config built from layouts.json

@@ -271,10 +271,10 @@ get two lock screens. The session also locks before sleep.
     restored: see `EXCLUDE` in `bin/.local/bin/session`.
 - `session list` shows what's saved.
 
-**Notifications (swaync)** run as swaync's systemd user service. `hyprland.lua` imports the session
-environment into systemd and then starts it, and D-Bus starts that same service on demand. Don't
-launch `swaync` directly as well: two copies race at login and leave a failed `swaync.service`,
-which the health check reports.
+**Notifications and desktop portals** run as systemd user services. At login, `hyprland.lua`
+imports the session environment into D-Bus and systemd, starts `swaync.service`, then restarts
+`xdg-desktop-portal-hyprland.service` before `xdg-desktop-portal.service`. D-Bus uses the same
+services for on-demand activation.
 
 **If a widget gets stuck on screen**: `SUPER + SHIFT + Escape` restarts eww and resets the keyboard
 (`eww-ok --reset`). The widget scripts also run `eww-ok` first, which replaces an eww daemon that

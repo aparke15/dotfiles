@@ -67,11 +67,13 @@ class BuildTests(unittest.TestCase):
             bar_menu.build()
 
         small, large = self.read_config()
+        layout = json.loads(self.layout.read_text())
         self.assertEqual(small["output"], ["eDP-1"])
         self.assertEqual(large["output"], ["!eDP-1", "*"])
-        self.assertNotIn("custom/quick", small["modules-right"])
-        self.assertIn("custom/quick", large["modules-right"])
-        for bar in (small, large):
+        for profile, bar in (("small", small), ("large", large)):
+            hidden = set(layout["hidden"].get(profile, []))
+            for sec, mods in layout["sections"].items():
+                self.assertEqual(bar[f"modules-{sec}"], [m for m in mods if m not in hidden])
             self.assertEqual(bar["include"], [self.modules])
             self.assertNotIn("tray", bar["modules-right"])
 

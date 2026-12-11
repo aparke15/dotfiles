@@ -190,7 +190,7 @@ get two lock screens. The session also locks before sleep.
     with an arrow open the matching detail popup.
   - **Keep awake** holds a `systemd-inhibit` idle lock, which hypridle respects. It stays on after
     the panel closes, until you turn it off.
-  - **Night light** runs `hyprsunset` at 4000K and needs `sudo pacman -S hyprsunset`.
+  - **Night light** runs `hyprsunset` at 4000K. Bootstrap installs `hyprsunset`.
   - **Power saver** pins TLP's power-saver profile (password via `pkexec`); off goes back to Auto.
   - Below the tiles: volume and brightness sliders, and a battery line that opens the battery
     popup.

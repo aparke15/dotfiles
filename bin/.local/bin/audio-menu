@@ -11,6 +11,7 @@
 
 Sliders call pactl directly from eww.yuck (faster than starting python on every drag step).
 """
+import ctypes
 import json
 import os
 import select
@@ -126,6 +127,22 @@ def popup_open(window="popup-audio"):
     return any(line.startswith(f"{window}:") for line in r.stdout.splitlines())
 
 
+def die_with_parent():
+    """runs in the pactl child: get SIGTERM if this follower dies without cleanup (e.g. SIGKILL)."""
+    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # 1 = PR_SET_PDEATHSIG
+
+
+def release_pidfile():
+    """remove the pid file only if it is still ours (a newer follower may have replaced it)."""
+    try:
+        with open(PIDFILE) as f:
+            if int(f.read()) != os.getpid():
+                return
+        os.remove(PIDFILE)
+    except (OSError, ValueError):
+        pass
+
+
 def follow(window="popup-audio"):
     """refresh on PipeWire changes until the popup closes (debounced so slider drags stay smooth)."""
     try:  # only one follower at a time
@@ -133,9 +150,12 @@ def follow(window="popup-audio"):
             os.kill(int(f.read()), signal.SIGTERM)
     except (OSError, ValueError):
         pass
+    # a replacing follower sends SIGTERM; turn it into SystemExit so the finally: below runs
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with open(PIDFILE, "w") as f:
         f.write(str(os.getpid()))
-    proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True,
+                            preexec_fn=die_with_parent)
     pending, last_check = False, time.monotonic()
     try:
         while True:
@@ -156,10 +176,8 @@ def follow(window="popup-audio"):
                     break
     finally:
         proc.terminate()
-        try:
-            os.remove(PIDFILE)
-        except OSError:
-            pass
+        proc.wait()
+        release_pidfile()
 
 
 def pick(kind, idx):

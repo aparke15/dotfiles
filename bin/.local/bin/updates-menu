@@ -18,24 +18,29 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 HOME = os.path.expanduser("~")
 BIN = f"{HOME}/.local/bin"
-CACHE = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/updates-menu.json"
-STATE = f"{os.environ.get('XDG_STATE_HOME', HOME + '/.local/state')}/sys-update"
-LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "updates-menu.lock")
+SELF = os.path.abspath(__file__)
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or f"{HOME}/.cache", "updates-menu.json")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "sys-update")
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "updates-menu.lock")
 MAX_AGE = 3600       # waybar triggers a background check after this long
 OPEN_AGE = 600       # opening the popup rechecks after this long
 WAYBAR_SIGNAL = 8    # "signal" of custom/updates in the waybar config
 
 
 def run(*cmd):
-    return subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", str(e))
 
 
 def bg(*args):
-    subprocess.Popen([f"{BIN}/updates-menu", *args], stdout=subprocess.DEVNULL,
+    subprocess.Popen([SELF, *args], stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -74,25 +79,99 @@ def parse(lines, watch, source):
     return out
 
 
+def last_line(text):
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    return lines[-1] if lines else ""
+
+
+def query_repo(watch):
+    """Run checkupdates. Returns (packages, error); packages is None on query error."""
+    cu = run("checkupdates")               # exit 0 = updates, 2 = none, anything else = error
+    if cu.returncode == 0:
+        return parse(cu.stdout, watch, "repo"), ""
+    if cu.returncode == 2 and not cu.stderr.strip():
+        return [], ""
+    err = last_line(cu.stderr) or last_line(cu.stdout) or f"checkupdates exited with code {cu.returncode}"
+    return None, err
+
+
+def query_aur(watch):
+    """Run paru -Qua. Returns (packages, error); packages is None on query error."""
+    aur = run("paru", "-Qua")              # exit 0 = updates, 1 + empty output = none, else error
+    if aur.returncode == 0:
+        return parse(aur.stdout, watch, "aur"), ""
+    if aur.returncode == 1 and not aur.stderr.strip() and not aur.stdout.strip():
+        return [], ""
+    err = last_line(aur.stderr) or last_line(aur.stdout) or f"paru exited with code {aur.returncode}"
+    return None, err
+
+
+def write_json_atomic(path, data):
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".updates-menu.", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def check():
     """the slow part: ask the mirrors and the AUR. one at a time (lock)."""
+    os.makedirs(os.path.dirname(LOCK) or ".", exist_ok=True)
     lock = open(LOCK, "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        lock.close()
         return  # a check is already running
-    run("eww", "update", "updates_checking=true")
-    watch = watchlist()
-    cu = run("checkupdates")               # exit 0 = updates, 2 = none, 1 = error
-    aur = run("paru", "-Qua")             # exit 1 when there's nothing
-    pkgs = parse(cu.stdout, watch, "repo") + parse(aur.stdout, watch, "aur")
-    error = cu.stderr.strip().splitlines()[-1] if cu.returncode == 1 and cu.stderr.strip() else ""
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    with open(CACHE, "w") as f:
-        json.dump({"time": time.time(), "packages": pkgs, "error": error}, f)
-    run("eww", "update", "updates_checking=false")
-    refresh()
-    run("pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "-x", "waybar")
+    try:
+        run("eww", "update", "updates_checking=true")
+        prev = load(CACHE)
+        if not isinstance(prev, dict):
+            prev = {}
+        prev_pkgs = prev.get("packages") if isinstance(prev.get("packages"), list) else []
+        prev_time = prev.get("time", 0)
+
+        watch = watchlist()
+        repo_pkgs, repo_err = query_repo(watch)
+        aur_pkgs, aur_err = query_aur(watch)
+
+        if repo_pkgs is None:
+            repo_pkgs = [p for p in prev_pkgs if p.get("source", "repo") == "repo"]
+        if aur_pkgs is None:
+            aur_pkgs = [p for p in prev_pkgs if p.get("source") == "aur"]
+        pkgs = repo_pkgs + aur_pkgs
+
+        errors = []
+        if repo_err:
+            errors.append(repo_err)
+        if aur_err:
+            errors.append(aur_err if "aur" in aur_err.lower() else f"AUR: {aur_err}")
+        error = " · ".join(errors)
+
+        now = time.time()
+        ok = not error
+        write_json_atomic(CACHE, {
+            "time": now if ok else prev_time,
+            "attempt": now,
+            "ok": ok,
+            "packages": pkgs,
+            "error": error,
+        })
+    finally:
+        run("eww", "update", "updates_checking=false")
+        refresh()
+        run("pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "-x", "waybar")
+        lock.close()
 
 
 def last_upgrade():
@@ -124,11 +203,19 @@ def reboot_needed():
 
 
 def state():
-    c = load(CACHE, {"time": 0, "packages": [], "error": ""})
-    pkgs = sorted(c["packages"], key=lambda p: (not p["critical"], p["name"]))
+    c = load(CACHE)
+    if not isinstance(c, dict):
+        c = {}
+    raw_pkgs = c.get("packages") if isinstance(c.get("packages"), list) else []
+    pkgs = sorted(raw_pkgs, key=lambda p: (not p.get("critical", False), p.get("name", "")))
+    checked_at = c.get("time", 0)
+    attempted_at = c.get("attempt", checked_at)
+    error = c.get("error", "")
+    ok = c.get("ok", not error and checked_at > 0)
     return {
-        "count": len(pkgs), "critical": sum(p["critical"] for p in pkgs),
-        "packages": pkgs, "checked": ago(c["time"]), "checked_at": c["time"], "error": c.get("error", ""),
+        "count": len(pkgs), "critical": sum(bool(p.get("critical")) for p in pkgs),
+        "packages": pkgs, "checked": ago(checked_at), "checked_at": checked_at,
+        "attempted_at": attempted_at, "ok": ok, "error": error,
         "last_update": ago(last_upgrade()), "health": health(), "reboot": reboot_needed(),
     }
 
@@ -139,7 +226,9 @@ def refresh():
 
 def waybar():
     s = state()
-    if time.time() - s["checked_at"] > MAX_AGE:
+    last_try = max(s["checked_at"], s["attempted_at"])
+    age_limit = OPEN_AGE if s["error"] else MAX_AGE
+    if time.time() - last_try > age_limit:
         bg("check")
     h = s["health"]["state"]
     lines = []
@@ -157,6 +246,8 @@ def waybar():
     if s["count"]:
         lines.append(f"{s['count']} update{'s' if s['count'] > 1 else ''}"
                      + (f", {s['critical']} desktop-critical" if s["critical"] else ""))
+    if s["error"]:
+        lines.append(f"Check failed: {s['error']}")
     lines.append(f"checked {s['checked']} · last update {s['last_update']}")
     lines.append("click for details")
     print(json.dumps({"text": text, "class": cls, "tooltip": "\n".join(lines)}))
@@ -178,7 +269,11 @@ def main():
     elif cmd == "refresh":
         refresh()
     elif cmd == "open":
-        if time.time() - load(CACHE, {"time": 0})["time"] > OPEN_AGE:
+        c = load(CACHE)
+        if not isinstance(c, dict):
+            c = {}
+        last_try = max(c.get("time", 0), c.get("attempt", 0))
+        if time.time() - last_try > OPEN_AGE:
             check()
     elif cmd == "changed":
         bg("check")

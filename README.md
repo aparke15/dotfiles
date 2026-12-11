@@ -8,6 +8,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 **Day-to-day keys, gestures and commands: [CHEATSHEET.md](CHEATSHEET.md).**
 
 - [Install on a new machine](#install-on-a-new-machine)
+- [Validate the checkout offline](#validate-the-checkout-offline)
 - [What's in here](#whats-in-here)
 - [How the desktop fits together](#how-the-desktop-fits-together)
 - [Shell](#shell)
@@ -46,6 +47,22 @@ Each can also be run on its own:
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
 | `scripts/system-setup.sh` | copies `system/` into `/etc` (greetd, TLP, zram), sets up TLP, zram, paccache, fwupd (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
+
+## Validate the checkout offline
+
+Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or newer. It works from
+a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
+scripts, and parses the greetd and Starship TOML, Waybar and SwayNC JSON/JSONC, and Fontconfig XML.
+The `bar-menu`, `sys-update`, and `session` tests use temporary state and mock desktop commands.
+
+Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
+Hyprland Lua syntax, and `desktop-file-validate` for desktop entries. Zsh uses `zsh -n`. The XML
+check uses `xmllint` when available and Python's XML parser otherwise. If SwayNC's installed
+`configSchema.json` is present, Python `jsonschema` 4.18 or newer in the active interpreter is
+required for schema validation. On Arch this is available as `python-jsonschema`.
+
+The checker reports unavailable optional checks, continues after failures, and exits nonzero if
+any check fails. Fixtures and compilation output are cleaned up from the checkout on exit.
 
 ## What's in here
 

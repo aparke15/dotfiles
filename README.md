@@ -243,7 +243,8 @@ get two lock screens. The session also locks before sleep.
   - which monitor each workspace is on
 
   Files go in `~/.local/state/session/`, one per Hyprland run (the last 5 kept), so logging in
-  never overwrites the session you'd want back. An empty session is never saved.
+  never overwrites the session you'd want back. An empty session is never saved. They hold window
+  titles and folders, so only you can read them.
 - **When windows come back on their own**: after a **restart or log out you start**, from the
   power menu or `sys-update`:
   - **Power menu**: the **Reopen windows at next login** toggle, which is on by default and
@@ -254,19 +255,23 @@ get two lock screens. The session also locks before sleep.
   - After a power off, or a crash, nothing reopens by itself. Use the restore icon in the
     quick settings header, or `session restore`.
 - **Restoring**:
-  1. Starts each app once on its saved workspace, without stealing focus.
-  2. Waits until each app's windows have all appeared and their titles have settled (VS Code
+  1. Apps that are already open: moves their windows back to their saved workspaces, paired by
+     title. They aren't started again, so windows they're missing are reported as not reopened.
+     A kitty window is reused only if its shell is in the saved folder.
+  2. Starts each other app once on its saved workspace, without stealing focus.
+  3. Waits until each app's windows have all appeared and their titles have settled (VS Code
      shows a generic title until its folder loads), then pairs them to the saved windows by
      title and moves each to its workspace.
-  3. Puts floating windows back at their size and position.
-  4. Moves each workspace back to the monitor it was on, if that monitor is connected.
-  5. Switches back to the workspaces that were showing.
+  4. Puts floating windows back at their size and position.
+  5. Moves each workspace back to the monitor it was on, if that monitor is connected.
+  6. Switches back to the workspaces that were showing.
 - **What comes back**:
   - VS Code reopens its own windows.
   - Brave does too, if *Settings → On startup → Continue where you left off* is on.
   - kitty windows reopen in their folder, but programs that were running inside them don't.
   - One-off windows (the update terminal, task manager, nmtui, password prompts) are never
-    restored: see `EXCLUDE` in `bin/.local/bin/session`.
+    restored: see `EXCLUDE` in `bin/.local/bin/session`. Neither are windows opened by a script
+    (Python, node, a shell), because only the interpreter's name would be saved.
 - `session list` shows what's saved.
 
 **Notifications and desktop portals** run as systemd user services. At login, `hyprland.lua`

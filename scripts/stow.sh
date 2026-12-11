@@ -20,6 +20,9 @@ packages=(
   zsh
   eww
   git
+  nvim
+  lazygit
+  btop
   bin
   apps
 )

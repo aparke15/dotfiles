@@ -243,6 +243,19 @@ class SysUpdateTest(SysUpdateCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("FAIL", result.stdout)
 
+    def test_pacnew_hint_falls_back_to_vimdiff(self):
+        self.mock_command("pacdiff", "printf '%s\\n' /etc/pacman.conf.pacnew\n")
+        result = self.verify("check_pacnew", "", 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("sudo DIFFPROG=vimdiff pacdiff", result.stdout)
+
+    def test_pacnew_hint_prefers_nvim_when_available(self):
+        self.mock_command("pacdiff", "printf '%s\\n' /etc/pacman.conf.pacnew\n")
+        self.mock_command("nvim", "exit 0\n")
+        result = self.verify("check_pacnew", "", 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("sudo DIFFPROG='nvim -d' pacdiff", result.stdout)
+
 
 class SnapshotTest(SysUpdateCase):
     """System snapshots, with every storage command mocked. sudo only runs its arguments."""

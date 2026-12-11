@@ -149,7 +149,11 @@ The session name at the top left turns orange while tmux waits for that key.
 | `git wip` | commit all tracked changes as "wip", skipping hooks |
 | `DELTA_FEATURES=+side-by-side git diff` | side-by-side delta view (wide monitors) |
 | `ssh-add -l` | list keys in the systemd user ssh-agent (`$XDG_RUNTIME_DIR/ssh-agent.socket`) |
+| `lg` | `lazygit` (interactive git TUI with delta diffs) |
+| `v` | `nvim` (zero-plugin Gruvbox terminal editor; `Ctrl+h/j/k/l` moves splits) |
 | a folder name on its own | cd into it |
+
+**Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `gh`, `btop`, `xh` (HTTP client), `yq` (YAML/TOML/XML), `shellcheck`, `tokei` (LOC stats), and `hyperfine` (benchmarking).
 
 **Polyglot toolchains (`mise`, `uv`, `direnv`):**
 

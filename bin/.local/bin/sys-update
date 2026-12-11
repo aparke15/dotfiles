@@ -736,9 +736,11 @@ build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
 }
 
 check_pacnew() {
-  local files; files="$(pacdiff -o 2>/dev/null || true)"
+  local files diff_cmd="sudo DIFFPROG=vimdiff pacdiff"
+  command -v nvim >/dev/null 2>&1 && diff_cmd="sudo DIFFPROG='nvim -d' pacdiff"
+  files="$(pacdiff -o 2>/dev/null || true)"
   if [[ -z "$files" ]]; then ok "no .pacnew/.pacsave files"
-  else warn "config files with pending .pacnew/.pacsave (merge with: sudo DIFFPROG=vimdiff pacdiff):"
+  else warn "config files with pending .pacnew/.pacsave (merge with: $diff_cmd):"
        say "$files" | sed 's/^/          /'; fi
 }
 

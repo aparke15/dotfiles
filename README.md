@@ -28,6 +28,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 ```bash
 ./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
 ./scripts/bootstrap.sh --dev # same, plus optional dev toolchains (rustup, github-cli)
+./scripts/dev-setup.sh       # optional: terminal dev CLI suite (neovim, lazygit, gh, xh, yq, ...)
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
 sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
@@ -49,6 +50,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
+| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`; uses `pacman -S --needed`, never `-Syu`) |
 | `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP, zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
@@ -89,6 +91,9 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `ccache` | `~/.config/ccache/ccache.conf` | compressed 5 GB compiler cache |
 | `pacman` | `~/.config/pacman/makepkg.conf` | enables ccache and parallel make jobs for AUR builds |
 | `git` | `~/.gitconfig`, `~/.config/git/ignore` | Gruvbox delta as pager and for `git add -p`, difftastic aliases (`git dft`), histogram diffs, `zdiff3` conflicts, rerere, rebase-on-pull, global ignore file; machine-local overrides in `~/.gitconfig.local` |
+| `nvim` | `~/.config/nvim/init.lua` | zero-plugin Gruvbox Dark Neovim config (Kitty truecolor + bare TTY `TERM=linux` fallback, `nvim -d` for `pacdiff`) |
+| `lazygit` | `~/.config/lazygit/config.yml` | terminal git UI with `delta --dark --paging=never` diff renderer and Gruvbox borders |
+| `btop` | `~/.config/btop/btop.conf` | resource monitor with `gruvbox_dark_v2` theme and transparent background |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
@@ -423,6 +428,9 @@ graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
 - **direnv** (`direnv hook zsh`) loads per-project `.envrc` files once opted in with
   `direnv allow` (e.g., loading `.env` / `.envrc.local` or activating a project virtualenv) and
   unloads them on leaving the directory.
+- **Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `github-cli`
+  (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, and `hyperfine` (with a note for
+  optional `atuin`), then stows their Gruvbox configs.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Containers and local services

@@ -1,0 +1,17 @@
+# Template for ~/.ssh/config. NOT stowed on purpose: stowing "ssh" could fold ~/.ssh into a
+# symlink to this repo, and private keys would then be created inside the (public) checkout.
+# scripts/bootstrap.sh copies this to ~/.ssh/config only if that file does not exist yet.
+#
+# Hostnames, bastions and per-host keys go in ~/.ssh/config.d/*.local.conf (never committed).
+Include ~/.ssh/config.d/*.local.conf
+
+Host *
+    # load a key into the systemd user ssh-agent the first time it is used
+    AddKeysToAgent yes
+    # only offer the key files named in config / default key files, not every key in the agent
+    IdentitiesOnly yes
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%C
+    ControlPersist 10m

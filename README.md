@@ -78,9 +78,9 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
-| `git` | `~/.gitconfig` | delta as pager, difftastic for `git add -p`, `main` as default branch |
+| `git` | `~/.gitconfig`, `~/.config/git/ignore` | Gruvbox delta as pager and for `git add -p`, difftastic aliases (`git dft`), histogram diffs, `zdiff3` conflicts, rerere, rebase-on-pull, global ignore file; machine-local overrides in `~/.gitconfig.local` |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
-| `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
+| `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
 | `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
@@ -89,6 +89,39 @@ This repo is public. `.gitignore` blocks common secret files (`.env`, `.env.*`, 
 `*.pem`, `*.key`, anything named `*secret*` / `*token*` / `*credentials*`) and local-only
 overrides (`*.local.*`, `*-local.*`), while allowing `.env.example` and `.env.sample`.
 Check before committing anything new.
+
+### Git and SSH
+
+`git/.gitconfig` ends with `[include] path = ~/.gitconfig.local`, so anything private stays out of this
+public repo. That file is gitignored (`*.local.*`) and never stowed. To sign commits with an SSH key,
+put this in `~/.gitconfig.local`:
+
+```ini
+[gpg]
+	format = ssh
+[user]
+	signingkey = ~/.ssh/id_ed25519.pub
+[commit]
+	gpgsign = true
+[gpg "ssh"]
+	allowedSignersFile = ~/.config/git/allowed_signers
+```
+
+(`allowedSignersFile` lines look like `you@example.com ssh-ed25519 AAAA...`; create it yourself so
+`git log --show-signature` can verify.) A work identity can go in `~/.gitconfig-work.local` with an
+`[includeIf "gitdir:~/work/"]` block in `~/.gitconfig.local`.
+
+`bootstrap.sh` installs `openssh` and runs `systemctl --user enable --now ssh-agent.service`. Arch's unit
+listens on `$XDG_RUNTIME_DIR/ssh-agent.socket`, and `SSH_AUTH_SOCK` points there from both
+`environment.d/10-session.conf` (systemd user services) and `hyprland.lua` (everything Hyprland
+launches). `ssh-add -l` works right after login; with `AddKeysToAgent yes` a key is loaded the first
+time you use it.
+
+SSH config is deliberately **not** a stow package: stowing `.ssh` could symlink the whole `~/.ssh`
+directory into this repo, and private keys would land in a public checkout. Instead `ssh/config.example`
+is a non-secret template that `bootstrap.sh` copies to `~/.ssh/config` only if you don't already have
+one (OpenSSH wants `~/.ssh` at `0700` and `config` at `0600`; the script sets both). It pulls in
+`~/.ssh/config.d/*.local.conf`, which is where private hostnames, bastions and per-host keys belong.
 
 Scripts in `bin/.local/bin/`:
 

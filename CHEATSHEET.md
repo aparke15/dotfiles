@@ -121,8 +121,13 @@ Menus that drop down from the bar close with `Esc` or a click anywhere else.
 | `fda name` | fd, including hidden and ignored files |
 | `gs` / `gst` | `git status -sb` / `git status` |
 | `g`, `ga`, `gc`, `gco`, `gsw`, `gd`, `gl`, `gp`, `glog` | short git aliases (defined in `~/.zshrc`) |
-| `gds` | plain unified git diff, no pager/delta/difftastic |
-| `git dft` | git diff through difftastic |
+| `gds` | plain unified git diff (`git plain-diff`), no pager/delta/difftastic |
+| `git dft` / `git dlog` / `git dshow` | diff / log -p / show through difftastic (structural diffs) |
+| `git lg` | last 25 commits as a one-line graph |
+| `git undo` | undo the last commit, keep its changes staged |
+| `git wip` | commit all tracked changes as "wip", skipping hooks |
+| `DELTA_FEATURES=+side-by-side git diff` | side-by-side delta view (wide monitors) |
+| `ssh-add -l` | list keys in the systemd user ssh-agent (`$XDG_RUNTIME_DIR/ssh-agent.socket`) |
 | a folder name on its own | cd into it |
 
 **Polyglot toolchains (`mise`, `uv`, `direnv`):**

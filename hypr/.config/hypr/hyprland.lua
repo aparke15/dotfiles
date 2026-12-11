@@ -33,6 +33,11 @@ local user_bin = home .. "/.local/bin"
 if not string.find(":" .. os.getenv("PATH") .. ":", ":" .. user_bin .. ":", 1, true) then
     hl.env("PATH", user_bin .. ":" .. os.getenv("PATH"))
 end
+-- ssh-agent: point at the systemd user ssh-agent.socket (guarded: XDG_RUNTIME_DIR may be unset)
+local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
+if runtime_dir and runtime_dir ~= "" then
+    hl.env("SSH_AUTH_SOCK", runtime_dir .. "/ssh-agent.socket")
+end
 
 ------------------------------
 -- input devices

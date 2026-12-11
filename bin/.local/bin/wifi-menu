@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 
 CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "wifi-menu.json")
 SIGNAL_ICONS = ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"]
@@ -60,13 +61,24 @@ def wifi_device():
 
 
 def saved_ssids():
-    ssids = set()
-    for line in nm("-t", "-f", "NAME,TYPE", "connection", "show").stdout.splitlines():
-        name, typ = fields(line)[:2]
-        if typ == "802-11-wireless":
-            ssid = nm("-g", "802-11-wireless.ssid", "connection", "show", "id", name).stdout.strip()
-            ssids.add(ssid or name)
-    return ssids
+    """SSIDs of every saved wifi profile, in two nmcli calls however many there are."""
+    names = []
+    for _ in range(3):
+        profiles = []
+        for line in nm("-t", "-f", "UUID,TYPE,NAME", "connection", "show").stdout.splitlines():
+            uid, typ, name = fields(line)[:3]
+            if typ == "802-11-wireless":
+                profiles.append((uid, name))
+        names = [name for _, name in profiles]
+        if not profiles:
+            break
+        ids = [arg for uid, _ in profiles for arg in ("uuid", uid)]
+        # one "802-11-wireless.ssid:<ssid>" line per profile; not escaped, unlike the listing above
+        r = nm("-t", "-e", "no", "-f", "802-11-wireless.ssid", "connection", "show", *ids)
+        if r.returncode == 0:
+            return {line.partition(":")[2] for line in r.stdout.splitlines() if line}
+        # nmcli gives up if any profile was deleted since the listing: list again
+    return set(names)  # profiles are named after their SSID unless renamed
 
 
 def state():
@@ -118,6 +130,95 @@ def ask_password(ssid):
     return r.stdout.rstrip("\n") if r.returncode == 0 else ""
 
 
+def join_new(ssid, password=None, timeout=60):
+    """Join a network that has no saved profile. Returns (ok, error message).
+
+    Talks to NetworkManager over D-Bus (libnm) rather than through nmcli, which only takes the
+    password as an argument (readable by everyone in /proc/<pid>/cmdline) or from a prompt.
+    The new profile's UUID is chosen here, so a failed join can delete that profile and no other.
+    """
+    import gi
+    gi.require_version("NM", "1.0")
+    from gi.repository import GLib, NM
+
+    Sec = getattr(NM, "80211ApSecurityFlags")
+    loop = GLib.MainLoop()
+    uid = str(uuid.uuid4())
+    result = {"ok": False, "err": "timed out"}
+    keep = []  # the active connection has to outlive the callback that receives it
+
+    def finish(ok, err=""):
+        result.update(ok=ok, err=err)
+        loop.quit()
+
+    def on_device_state(_device, new, _old, reason):
+        # the reason is only there in passing: the device moves straight on to "disconnected"
+        if new == NM.DeviceState.FAILED:
+            if reason == NM.DeviceStateReason.NO_SECRETS:
+                result["reason"] = "wrong password?"
+            else:
+                result["reason"] = NM.DeviceStateReason(reason).value_nick.replace("-", " ")
+
+    def on_active_state(active, _pspec=None):
+        state = active.get_state()
+        if state == NM.ActiveConnectionState.ACTIVATED:
+            finish(True)
+        elif state in (NM.ActiveConnectionState.DEACTIVATING, NM.ActiveConnectionState.DEACTIVATED):
+            # let a device signal that is already on its way deliver the reason
+            GLib.timeout_add(200, lambda: finish(False, result.get("reason", "connection failed")))
+
+    def on_added(client, res):
+        try:
+            active = client.add_and_activate_connection_finish(res)
+        except GLib.Error as e:
+            finish(False, e.message)
+            return
+        keep.append(active)
+        active.connect("notify::state", on_active_state)
+        on_active_state(active)
+
+    try:
+        client = NM.Client.new(None)
+    except GLib.Error as e:
+        return False, e.message
+    found = [(ap.get_strength(), dev, ap)
+             for dev in client.get_devices() if isinstance(dev, NM.DeviceWifi)
+             for ap in dev.get_access_points()
+             if ap.get_ssid() and NM.utils_ssid_to_utf8(ap.get_ssid().get_data()) == ssid]
+    if not found:
+        return False, "network not found"
+    _, dev, ap = max(found, key=lambda f: f[0])
+
+    # NetworkManager fills in everything left out here from the access point
+    profile = NM.SimpleConnection.new()
+    profile.add_setting(NM.SettingConnection(uuid=uid))
+    wpa = ap.get_wpa_flags() | ap.get_rsn_flags()
+    if password is not None:
+        if wpa & (Sec.KEY_MGMT_PSK | Sec.KEY_MGMT_SAE):
+            profile.add_setting(NM.SettingWirelessSecurity(psk=password))
+        elif not wpa:
+            wep = NM.SettingWirelessSecurity(wep_key_type=NM.WepKeyType.KEY)
+            wep.set_wep_key(0, password)
+            profile.add_setting(wep)
+
+    dev.connect("state-changed", on_device_state)
+    client.add_and_activate_connection_async(profile, dev, ap.get_path(), None, on_added)
+    GLib.timeout_add_seconds(timeout, loop.quit)
+    loop.run()
+
+    if not result["ok"]:
+        nm("connection", "delete", "uuid", uid)  # don't keep a profile that never worked
+    return result["ok"], result["err"]
+
+
+def connect_saved(ssid):
+    try:
+        r = nm("device", "wifi", "connect", ssid, timeout=60)
+    except subprocess.TimeoutExpired:
+        return False, "timed out"
+    return r.returncode == 0, (r.stderr or r.stdout).split("Error:")[-1].strip()
+
+
 def pick(idx):
     try:
         with open(CACHE) as f:
@@ -139,26 +240,13 @@ def pick(idx):
             return
 
     eww(f"wifi_status=Connecting to {ssid}…")
-    args = ["device", "wifi", "connect", ssid]
-    if password is not None:
-        # passed as an argument list (no shell), so any characters in the password are safe
-        args += ["password", password]
-    try:
-        r = nm(*args, timeout=60)
-        ok, err = r.returncode == 0, (r.stderr or r.stdout).strip()
-    except subprocess.TimeoutExpired:
-        ok, err = False, "timed out"
-
+    ok, err = connect_saved(ssid) if net["saved"] else join_new(ssid, password)
     if ok:
         eww("wifi_status=")
         notify(f"Connected to {ssid}")
     else:
-        if password is not None:
-            # don't keep a saved profile with a wrong password
-            nm("connection", "delete", "id", ssid)
-        msg = err.split("Error:")[-1].strip() or "failed"
         eww(f"wifi_status=Couldn't connect to {ssid}")
-        notify(f"Couldn't connect to {ssid}", msg, urgent=True)
+        notify(f"Couldn't connect to {ssid}", err or "failed", urgent=True)
     refresh()
 
 

@@ -22,7 +22,7 @@ pkgs=(
 
   # used directly by the scripts in bin/ (bar popups, sys-update, power menu)
   python libnotify libpulse
-  python-gobject libadwaita   # bar-menu settings: the Taskbar options window
+  python-gobject libadwaita   # bar-menu settings: the Taskbar options window (gobject: wifi-menu too)
 
   # theming/fonts
   noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono-nerd inter-font

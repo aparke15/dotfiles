@@ -164,9 +164,11 @@ get two lock screens. The session also locks before sleep.
   - saved and open networks connect straight away
   - new secured ones ask for the password with a hidden wofi prompt
   - enterprise (802.1X) networks point you to the connection editor
-  - a failed join deletes the profile it created, so a wrong password isn't kept
+  - a failed join deletes the profile it created (by UUID, so never one you already had), and a
+    wrong password isn't kept
 
-  The password goes to `nmcli` as an argument list, not through a shell.
+  New networks are joined over NetworkManager's D-Bus API (libnm, via `python-gobject`), not
+  `nmcli`, so the password never shows up in a process's arguments.
 - **Sound**:
   - output and input volume sliders with mute buttons
   - every usable output and input as a row (e.g. Speakers, and Headphones once plugged in); click

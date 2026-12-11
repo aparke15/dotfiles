@@ -1,18 +1,35 @@
+/* gruvbox palette overrides for SwayNC defaults */
+:root {
+  --cc-bg: rgba(29, 32, 33, 0.94); /* #1d2021 */
+  --noti-border-color: #fabd2f;
+  --noti-bg: 40, 40, 40; /* #282828 */
+  --noti-bg-alpha: 0.85;
+  --noti-bg-darker: #1d2021;
+  --noti-bg-hover: #3c3836;
+  --noti-bg-focus: rgba(60, 56, 54, 0.6);
+  --noti-close-bg: #3c3836;
+  --noti-close-bg-hover: #504945;
+  --text-color: #ebdbb2;
+  --text-color-disabled: #928374;
+  --border-radius: 10px;
+}
+
 /* fonts */
 * {
-  font-family: "jetbrainsmono nerd font", monospace;
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 12.5pt;
 }
 
-/* overall window */
-window, .panel {
-  background: rgba(29, 32, 33, 0.94); /* #1d2021 */
-  color: #ebdbb2;
+/* control center panel */
+.control-center {
+  background: var(--cc-bg);
+  color: var(--text-color);
+  border-radius: var(--border-radius);
 }
 
 /* notifications */
-#swaync-notification {
-  border: 2px solid #fabd2f;  /* yellow */
+.notification-row .notification-background .notification {
+  border: 2px solid #fabd2f; /* yellow */
   border-radius: 10px;
   padding: 10px;
   margin: 8px;
@@ -20,47 +37,60 @@ window, .panel {
 }
 
 /* urgency colors */
-.low    #swaync-notification { border-color: #8ec07c; } /* aqua */
-.normal #swaync-notification { border-color: #fabd2f; } /* yellow */
-.critical #swaync-notification { border-color: #fb4934; } /* red */
+.notification-row .notification-background .notification.low {
+  border-color: #8ec07c; /* aqua */
+}
+.notification-row .notification-background .notification.normal {
+  border-color: #fabd2f; /* yellow */
+}
+.notification-row .notification-background .notification.critical {
+  border-color: #fb4934; /* red */
+}
 
 /* title + body */
-#swaync-notification .summary {
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
   font-weight: 700;
   color: #ebdbb2;
 }
-#swaync-notification .body {
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
   color: #d5c4a1; /* softer fg */
 }
 
 /* buttons */
-button, .action {
+button,
+.notification-row .notification-background .notification .notification-action > button {
   background: #282828;
   color: #ebdbb2;
   border-radius: 8px;
   padding: 6px 10px;
   margin: 4px 2px;
 }
-button:hover, .action:hover {
+button:hover,
+.notification-row .notification-background .notification .notification-action > button:hover {
   background: #3c3836;
 }
 
-/* header controls (dnd toggle etc.) */
-.header, .controls {
+/* header & control widgets (title, dnd toggle, inhibitors, backlight) */
+.widget-title,
+.widget-dnd,
+.widget-inhibitors,
+.widget-backlight {
   background: rgba(40, 40, 40, 0.6);
   border-radius: 8px;
   margin: 6px;
   padding: 6px 8px;
 }
 
-/* scrollbar vibes */
-*::-webkit-scrollbar {
-  width: 10px;
+/* scrollbar */
+scrollbar {
+  background: transparent;
 }
-*::-webkit-scrollbar-thumb {
+scrollbar slider {
+  min-width: 10px;
+  min-height: 10px;
   background: #504945;
   border-radius: 8px;
 }
-*::-webkit-scrollbar-thumb:hover {
+scrollbar slider:hover {
   background: #665c54;
 }

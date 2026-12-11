@@ -335,7 +335,7 @@ check_grub() {
 }
 
 build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
-  local abi staged
+  local abi staged build_path="$PATH"
   if ! abi="$(Hyprland --version-json | jq -er '.abiHash | strings | select(length > 0)')"; then
     fail "couldn't determine the installed Hyprland ABI"
     return 1
@@ -348,7 +348,10 @@ build_plugin() {   # rebuild Hyprspace against the installed Hyprland headers
     git clone -q "$PLUGIN_REPO" "$PLUGIN_SRC" || { fail "couldn't clone $PLUGIN_REPO"; return 1; }
   fi
   git -C "$PLUGIN_SRC" pull -q --ff-only || warn "couldn't update Hyprspace source; building what's there"
-  if make -C "$PLUGIN_SRC" all >>"$LOG" 2>&1; then
+  if command -v ccache >/dev/null 2>&1; then
+    build_path="/usr/lib/ccache/bin:$build_path"
+  fi
+  if PATH="$build_path" make -C "$PLUGIN_SRC" all >>"$LOG" 2>&1; then
     # copy then rename: never overwrite the .so the running Hyprland has loaded
     if ! mkdir -p "${PLUGIN_SO%/*}" || ! staged="$(mktemp "$PLUGIN_SO.XXXXXXXX")"; then
       fail "couldn't stage the Hyprspace plugin"
@@ -442,6 +445,7 @@ post_check() {
   done
   [[ -z "$bad" ]] && ok "battery charge limits active" || warn "charge limit not 80% on:$bad (sudo tlp start)"
   grep -q zram < <(swapon --show=NAME --noheadings) && ok "zram swap active" || warn "zram swap not active"
+  systemctl is-active --quiet earlyoom.service && ok "earlyoom.service active" || warn "earlyoom.service not active"
 
   local jerr; jerr="$(journalctl -b -p err --no-pager -q 2>/dev/null | wc -l)"
   info "$jerr error-level journal lines this boot (journalctl -b -p err)"

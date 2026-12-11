@@ -15,6 +15,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 - [Containers and local services](#containers-and-local-services)
 - [Updating: `sys-update`](#updating-sys-update)
 - [System config (`system/`)](#system-config-system)
+- [Native builds](#native-builds)
 - [Hyprspace (workspace overview plugin)](#hyprspace-workspace-overview-plugin)
 - [When things break](#when-things-break)
 - [Hardware notes](#hardware-notes)
@@ -47,7 +48,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
-| `scripts/system-setup.sh` | copies `system/` into `/etc` (greetd, TLP, zram), sets up TLP, zram, paccache, fwupd (needs sudo) |
+| `scripts/system-setup.sh` | copies `system/` into `/etc`, sets up TLP, zram, earlyoom, Reflector, paccache and fwupd, and installs ccache and mold (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
 
@@ -84,12 +85,14 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
 | `podman` | `~/.config/containers/containers.conf`, `~/.config/distrobox/distrobox.ini` | rootless Podman defaults and an Ubuntu 24.04 box template |
+| `ccache` | `~/.config/ccache/ccache.conf` | compressed 5 GB compiler cache |
+| `pacman` | `~/.config/pacman/makepkg.conf` | enables ccache and parallel make jobs for AUR builds |
 | `git` | `~/.gitconfig`, `~/.config/git/ignore` | Gruvbox delta as pager and for `git add -p`, difftastic aliases (`git dft`), histogram diffs, `zdiff3` conflicts, rerere, rebase-on-pull, global ignore file; machine-local overrides in `~/.gitconfig.local` |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
-| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
+| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector` | copied into `/etc` by `scripts/system-setup.sh` |
 
 This repo is public. `.gitignore` blocks common secret files (`.env`, `.env.*`, `.envrc.local`,
 `*.pem`, `*.key`, anything named `*secret*` / `*token*` / `*credentials*`) and local-only
@@ -504,7 +507,7 @@ format: one update left the session on a default config. It walks through:
    - `hypridle.conf` and `hyprpaper.conf` are checked with the installed daemons.
    - `/etc/greetd/config.toml` is checked for valid TOML syntax.
    - Every installed kernel has a matching `/boot/vmlinuz-*` and a newer initramfs.
-   - Hyprspace is rebuilt if Hyprland's ABI changed.
+   - Hyprspace is rebuilt if Hyprland's ABI changed, using ccache when installed.
    - You're warned if grub was updated (Arch doesn't reinstall it), and about `.pacnew` files.
 4. If anything **failed**, it says don't reboot and points to
    `~/.local/state/sys-update/rollback.sh` when previous package archives are available.
@@ -521,6 +524,7 @@ The health check (`sys-update check`, runnable any time) confirms:
 - The running kernel matches the installed modules, and no system or user services have failed.
 - Network and audio work.
 - The battery charge limits and zram swap are active.
+- `earlyoom.service` is active. An inactive service adds a warning.
 
 **In the bar**: an update icon with a number appears when updates are waiting.
 
@@ -563,6 +567,16 @@ config from a package, it keeps that file next to the new one as `*.orig`.
   boot, or with the popup's **Restore limit**.
 - **zram** (`systemd/zram-generator.conf`, `sysctl.d/99-vm-zram-parameters.conf`): compressed
   swap in RAM, half of RAM up to 8 GiB. There's no disk swap on this machine.
+- **earlyoom** (`default/earlyoom`): sends SIGTERM when available RAM and free swap fall below
+  5% and 10%, respectively, with SIGKILL thresholds at half those values. It favors terminating
+  compilers, browsers and Node processes and tries to spare the compositor, login services and
+  terminal. Check activity with `systemctl is-active earlyoom.service` and see recent reports
+  with `journalctl -u earlyoom -n 20`. After changing and copying the config, restart the service
+  with `sudo systemctl restart earlyoom.service` to load it.
+- **Reflector** (`xdg/reflector/reflector.conf`): `reflector.timer` refreshes
+  `/etc/pacman.d/mirrorlist` weekly. It ranks up to 15 recently synced US and Canadian HTTPS
+  mirrors by download rate and considers mirrors synced within the last 12 hours. Check the next
+  run with `systemctl list-timers reflector.timer`.
 - **Keyring unlock** (`pam.d/greetd`): the stock greetd PAM file plus two `optional`
   `pam_gnome_keyring.so` lines, so logging in unlocks GNOME Keyring's `login` keyring and Brave
   doesn't ask for your password. Both lines are optional, so a failure there can't block login.
@@ -571,6 +585,22 @@ config from a package, it keeps that file next to the new one as `*.orig`.
 - **fwupd**: BIOS / Thunderbolt firmware from Lenovo via LVFS. Check with
   `fwupdmgr refresh && fwupdmgr get-updates`, and apply with `fwupdmgr update`. BIOS updates
   need the EFI partition (`nvme0n1p1`) mounted.
+
+## Native builds
+
+`./scripts/system-setup.sh` installs `ccache` and `mold`. `./scripts/stow.sh` links the user
+configs for `ccache` and `makepkg`. The compiler cache uses compression and is capped at 5 GB.
+`makepkg` uses ccache for eligible C/C++ compilation and defaults to `MAKEFLAGS="-j$(nproc)"`.
+`sys-update` adds `/usr/lib/ccache/bin` to the Hyprspace build's `PATH` when ccache is installed.
+Run `ccache -s` after repeated builds to see cache hits.
+
+Select `mold` per project with `-fuse-ld=mold` in the C or C++ link flags. For Rust projects
+using the system C compiler driver to link, set `rustflags = ["-C", "link-arg=-fuse-ld=mold"]`
+under `[target.x86_64-unknown-linux-gnu]` in the project's `.cargo/config.toml`.
+
+On battery or in TLP's **Saver** profile, stick to four jobs to reduce heat on the T480.
+Use `MAKEFLAGS=-j4 make` or `CARGO_BUILD_JOBS=4 cargo build`. For AUR builds, temporarily set
+`MAKEFLAGS="-j4"` in `~/.config/pacman/makepkg.conf` and restore the default after the build.
 
 ## Hyprspace (workspace overview plugin)
 

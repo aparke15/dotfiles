@@ -1,0 +1,2 @@
+# Send SIGTERM below 5% available RAM and 10% free swap. SIGKILL uses half those thresholds.
+EARLYOOM_ARGS="-m 5 -s 10 -r 3600 --avoid '(^|/)(Hyprland|greetd|systemd|sshd|waybar|kitty|tmux)$' --prefer '(^|/)(cc1plus|clang|rustc|cargo|node|esbuild|vite|webpack|brave|code)$'"

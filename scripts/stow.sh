@@ -4,12 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 packages=(
+  ccache
   fonts
   environment
   hypr
   kanshi
   kitty
   mise
+  pacman
   podman
   swaync
   tmux

@@ -89,10 +89,8 @@ if ! have_cursor_dir; then
   file="$tmp/cursors.tar"
   curl -fsSL "$CURSOR_ASSET_URL" -o "$file"
 
-  # try common formats; ignore failures and try next
-  tar -xf "$file" -C "$ICONS_DIR" 2>/dev/null || true
-  tar -xzf "$file" -C "$ICONS_DIR" 2>/dev/null || true
-  tar -xJf "$file" -C "$ICONS_DIR" 2>/dev/null || true
+  # GNU tar auto-detects gzip/xz/etc.; extract once
+  tar -xf "$file" -C "$ICONS_DIR"
 
   rm -rf "$tmp"
 

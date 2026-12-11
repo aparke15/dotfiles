@@ -77,6 +77,7 @@ Scripts in `bin/.local/bin/`:
 | `sys-update` | you | safe system update: [Updating](#updating-sys-update) |
 | `wallpaper-apply` | `SUPER + SHIFT + B` | restarts hyprpaper so it re-reads `hyprpaper.conf` |
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
+| `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one; cancelling with `Esc` changes nothing |
 | `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |

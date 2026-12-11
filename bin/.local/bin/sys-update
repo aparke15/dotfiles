@@ -315,7 +315,7 @@ check_kernels() {
     [[ -f "$d/pkgbase" ]] || continue
     base="$(<"$d/pkgbase")"; ver="$(basename "$d")"
     if [[ ! -f "/boot/vmlinuz-$base" ]]; then fail "$base: /boot/vmlinuz-$base missing"; continue; fi
-    if ! file "/boot/vmlinuz-$base" | grep -qF "version $ver "; then
+    if ! grep -qF "version $ver " < <(file "/boot/vmlinuz-$base"); then
       fail "$base: /boot/vmlinuz-$base isn't version $ver (is /boot mounted?)"; continue; fi
     if [[ ! -f "/boot/initramfs-$base.img" || "/boot/initramfs-$base.img" -ot "/boot/vmlinuz-$base" ]]; then
       fail "$base: initramfs missing or older than the kernel — run: sudo mkinitcpio -P"; continue; fi
@@ -414,7 +414,7 @@ post_check() {
     ok "your hyprland.lua is the active config"
   else fail "your keybinds aren't loaded: Hyprland is running a default or fallback config"; fi
 
-  hyprctl plugin list 2>/dev/null | grep -q Hyprspace && ok "Hyprspace overview loaded" \
+  grep -q Hyprspace < <(hyprctl plugin list 2>/dev/null) && ok "Hyprspace overview loaded" \
     || warn "Hyprspace not loaded (overview off). run: sys-update verify, then log out and in"
 
   local p
@@ -441,7 +441,7 @@ post_check() {
     [[ "$(cat "$b/charge_control_end_threshold" 2>/dev/null)" == 80 ]] || bad+=" $(basename "$b")"
   done
   [[ -z "$bad" ]] && ok "battery charge limits active" || warn "charge limit not 80% on:$bad (sudo tlp start)"
-  swapon --show=NAME --noheadings | grep -q zram && ok "zram swap active" || warn "zram swap not active"
+  grep -q zram < <(swapon --show=NAME --noheadings) && ok "zram swap active" || warn "zram swap not active"
 
   local jerr; jerr="$(journalctl -b -p err --no-pager -q 2>/dev/null | wc -l)"
   info "$jerr error-level journal lines this boot (journalctl -b -p err)"

@@ -21,7 +21,7 @@ reopen_on() { [[ "$("$SESSION" pref 2>/dev/null)" != off ]]; }
 
 ensure_daemon() { "$HOME/.local/bin/eww-ok" || exit 1; }   # restarts eww if it's wedged
 
-is_open() { eww active-windows 2>/dev/null | grep -q "^$WIN"; }
+is_open() { grep -q "^$WIN" < <(eww active-windows 2>/dev/null); }
 
 close_menu() {
   eww close "$WIN" >/dev/null 2>&1 || true

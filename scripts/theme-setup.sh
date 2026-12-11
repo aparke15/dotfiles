@@ -29,9 +29,9 @@ HYPR_FILE="$REPO/hypr/.config/hypr/hyprland.lua"
 check_env() {
   local key="$1" value="$2"
   grep -qx "${key}=${value}" "$ENV_FILE" \
-    || echo "warning: set ${key}=${value} in ${ENV_FILE#$REPO/}" >&2
+    || echo "warning: set ${key}=${value} in ${ENV_FILE#"$REPO/"}" >&2
   grep -qF "hl.env(\"${key}\", \"${value}\")" "$HYPR_FILE" \
-    || echo "warning: set hl.env(\"${key}\", \"${value}\") in ${HYPR_FILE#$REPO/}" >&2
+    || echo "warning: set hl.env(\"${key}\", \"${value}\") in ${HYPR_FILE#"$REPO/"}" >&2
 }
 
 have_theme_dir() {
@@ -71,7 +71,7 @@ fi
 if ! have_icon_dir; then
   tmp="$(mktemp -d)"
   git clone --depth 1 "$ICONS_REPO_URL" "$tmp/gruvbox-plus-icon-pack"
-  cp -r "$tmp/gruvbox-plus-icon-pack"/Gruvbox-Plus* "$ICONS_DIR"/
+  cp -R "$tmp/gruvbox-plus-icon-pack"/Gruvbox-Plus* "$ICONS_DIR"/
   rm -rf "$tmp"
 fi
 

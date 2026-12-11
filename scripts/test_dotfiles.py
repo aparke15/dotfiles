@@ -186,7 +186,7 @@ class SysUpdateTest(IsolatedTest):
         self.commands = self.tmp / "bin"
         self.commands.mkdir()
         self.env["PATH"] = str(self.commands)
-        for name in ("date", "grep", "mkdir", "sed", "tail"):
+        for name in ("date", "env", "grep", "mkdir", "sed", "tail"):
             (self.commands / name).symlink_to(shutil.which(name))
         self.mock_command("Hyprland", '''
 if [[ "$1" == --version-json ]]; then
@@ -198,7 +198,14 @@ fi
 ''')
         self.mock_command("jq", "printf '%s\\n' fixture\n")
         self.mock_command("hypridle", 'printf \'%s\\n\' "$VERIFIER_OUTPUT" >&2\nexit "$VERIFIER_STATUS"\n')
-        self.mock_command("timeout", 'shift\nexec "$@"\n')
+        self.mock_command("timeout", '''
+while [[ "${1:-}" == -* ]]; do
+    [[ "$1" == -k ]] && shift
+    shift
+done
+shift
+exec "$@"
+''')
 
     def mock_command(self, name, body):
         path = self.commands / name
@@ -215,7 +222,7 @@ fi
         )
 
     def test_hyprland_success(self):
-        result = self.verify("check_hypr_config", "Config parsing result:", 0)
+        result = self.verify("check_hypr_config", "Config parsing result:\nconfig ok", 0)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("is valid", result.stdout)
 

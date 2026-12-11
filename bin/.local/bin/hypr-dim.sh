@@ -21,7 +21,10 @@ ac_val="0"
 [[ -f "$ac_path" ]] && ac_val="$(cat "$ac_path" 2>/dev/null || echo 0)"
 
 # panel backlight via sysfs; fallback name
-dev="$(ls /sys/class/backlight 2>/dev/null | head -n1 || true)"
+dev=""
+for _d in /sys/class/backlight/*; do
+  [[ -e "$_d" ]] && { dev="$(basename "$_d")"; break; }
+done
 dev="${dev:-intel_backlight}"
 
 state="${XDG_RUNTIME_DIR:-/run/user/$UID}/.hypridle-bright"

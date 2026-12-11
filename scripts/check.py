@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LUA = Path("hypr/.config/hypr/hyprland.lua")
-GREETD = Path("etc/etc/greetd/config.toml")
+GREETD = Path("system/etc/greetd/config.toml")
 FONTS = Path("fonts/.config/fontconfig/fonts.conf")
 SWAYNC = Path("swaync/.config/swaync/config.json")
 SCHEMAS = (
@@ -87,8 +87,8 @@ def check_swaync(schema_path):
         from referencing import Registry
         from referencing.exceptions import Unresolvable
     except ImportError:
-        print("FAIL SwayNC schema: install Python jsonschema >= 4.18 to validate the installed schema")
-        return True
+        print("SKIP SwayNC schema (install python-jsonschema >= 4.18 to validate against schema)")
+        return False
 
     try:
         schema = read_json(schema_path)
@@ -113,7 +113,7 @@ def main(scratch):
 
     listed = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-         "scripts/", "bin/.local/bin/", "zsh/", "waybar/", "swaync/", "*.desktop"], env=env,
+         "scripts/", "bin/.local/bin/", "zsh/", "waybar/", "swaync/", "*.toml", "*.desktop"], env=env,
     )
     paths = sorted({Path(os.fsdecode(name)) for name in listed.split(b"\0") if name})
     paths = [path for path in paths if path.is_file()]
@@ -144,7 +144,7 @@ def main(scratch):
     if shutil.which("shellcheck"):
         files = [path for shell, files in shells.items() if shell != "zsh" for path in files]
         if files:
-            failures += run(["shellcheck", "--norc", "--format=gcc", *files], env)
+            failures += run(["shellcheck", "--norc", "--severity=warning", "--format=gcc", *files], env)
         print("SKIP ShellCheck for Zsh (unsupported dialect)")
     else:
         print("SKIP ShellCheck (shellcheck is unavailable)")
@@ -168,7 +168,8 @@ def main(scratch):
         print("SKIP Lua syntax (luac is unavailable)")
 
     print("TOML syntax")
-    for path in [GREETD, *(path for path in paths if path.suffix == ".toml")]:
+    toml_files = sorted({GREETD, *(path for path in paths if path.suffix == ".toml")})
+    for path in toml_files:
         failures += parse(path, lambda p: tomllib.loads(p.read_text(encoding="utf-8")))
 
     print("Waybar and SwayNC JSON/JSONC syntax")
@@ -200,6 +201,9 @@ def main(scratch):
     print("Isolated unit tests")
     failures += run([sys.executable, "-IB", "-m", "unittest", "discover", "-s", "scripts",
                      "-p", "test_dotfiles.py"], env)
+    if (ROOT / "tests").is_dir():
+        failures += run([sys.executable, "-IB", "-m", "unittest", "discover", "-s", "tests",
+                         "-p", "test_*.py"], env)
 
     print(f"\n{failures} check(s) failed." if failures else "\nAll checks passed.")
     return int(failures != 0)

@@ -24,6 +24,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 
 ```bash
 ./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
+./scripts/bootstrap.sh --dev # same, plus optional dev toolchains (rustup, github-cli)
 ./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
 sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
@@ -76,7 +77,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `kitty` | `~/.config/kitty/kitty.conf` | terminal, gruvbox colours, FiraCode Nerd Font |
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
-| `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc` / `.node-version` |
+| `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
 | `git` | `~/.gitconfig` | delta as pager, difftastic for `git add -p`, `main` as default branch |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
 | `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars for systemd user services (Hyprland sets its own copies with `hl.env`) |
@@ -84,8 +85,9 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `bin` | `~/.local/bin/` | scripts below |
 | `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d` | copied, not stowed: [System config](#system-config-system) |
 
-This repo is public. `.gitignore` blocks common secret files (`*.pem`, `*.key`, anything named
-`*secret*` / `*token*` / `*credentials*`) and local-only overrides (`*.local.*`, `*-local.*`).
+This repo is public. `.gitignore` blocks common secret files (`.env`, `.env.*`, `.envrc.local`,
+`*.pem`, `*.key`, anything named `*secret*` / `*token*` / `*credentials*`) and local-only
+overrides (`*.local.*`, `*-local.*`), while allowing `.env.example` and `.env.sample`.
 Check before committing anything new.
 
 Scripts in `bin/.local/bin/`:
@@ -341,11 +343,18 @@ system-installed autosuggestions and syntax highlighting, fzf, zoxide, and a sta
 `~/.zshenv` adds `~/.local/bin` to `PATH` and sets `VISUAL`/`EDITOR` (`code --wait` in a local
 graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
 
-- **mise** (`~/.config/mise/config.toml`) manages Node (`lts` by default) and `pnpm` (`latest`)
-  and reads `.nvmrc` / `.node-version` automatically when entering or leaving projects.
-  `auto_install` is off so `cd` never triggers surprise downloads; run `mise install` in a
-  project to install a missing version.
+- **mise** (`~/.config/mise/config.toml`) manages Node (`lts` by default), `pnpm` (`latest`),
+  and any per-repo runtimes pinned in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`,
+  or `.python-version`. Leaving a project restores the global defaults. Both `auto_install` and
+  `not_found_auto_install` are off so `cd` never triggers surprise downloads; run `mise install`
+  in a project to install a missing version.
 - **`PNPM_HOME`** (`~/.local/share/pnpm`) stays on `PATH` for `pnpm add -g` binaries.
+- **uv** handles Python project environments (`uv venv`, `uv sync`, `uv run`) and isolated Python
+  CLIs (`uv tool install ...`, whose shims live in `~/.local/bin`), keeping Arch's `/usr/bin/python3`
+  untouched for the `bin/.local/bin/*` desktop helpers.
+- **direnv** (`direnv hook zsh`) loads per-project `.envrc` files once opted in with
+  `direnv allow` (e.g., loading `.env` / `.envrc.local` or activating a project virtualenv) and
+  unloads them on leaving the directory.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Updating: `sys-update`

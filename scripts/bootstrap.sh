@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+include_dev=0
+for arg in "$@"; do
+  case "$arg" in
+    --dev) include_dev=1 ;;
+    -h|--help)
+      echo "usage: $0 [--dev]"
+      echo "  --dev  also install optional dev toolchains (rustup, github-cli)"
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $arg" >&2
+      echo "usage: $0 [--dev]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 # safe to re-run. the full system upgrade only happens on the first run (a fresh install has
 # nothing to break); after that, updates go through sys-update and its checks.
 MARKER="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/bootstrapped"
@@ -31,7 +48,7 @@ pkgs=(
 
   # dev ergonomics
   zsh zsh-completions zsh-autosuggestions zsh-syntax-highlighting starship
-  fzf ripgrep fd bat git-delta difftastic zoxide eza mise
+  fzf ripgrep fd bat git-delta difftastic zoxide eza mise uv direnv
 
   # firewall
   ufw
@@ -42,6 +59,14 @@ pkgs=(
   base-devel
   greetd greetd-tuigreet gnome-keyring
 )
+
+dev_pkgs=(
+  rustup
+  github-cli
+)
+if (( include_dev )); then
+  pkgs+=("${dev_pkgs[@]}")
+fi
 
 sudo pacman -S --needed "${pkgs[@]}"
 

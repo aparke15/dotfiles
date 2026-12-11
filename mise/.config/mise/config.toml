@@ -1,12 +1,13 @@
 # Global mise runtimes and settings (~/.config/mise/config.toml)
 # After stowing, install the defaults with: mise install
 
+[settings]
+# Read .nvmrc / .node-version / .python-version automatically on cd
+idiomatic_version_file_enable_tools = ["node", "python"]
+# Don't silently download runtimes on cd or command-not-found; run `mise install` explicitly
+auto_install = false
+not_found_auto_install = false
+
 [tools]
 node = "lts"
 pnpm = "latest"
-
-[settings]
-# Read .nvmrc / .node-version automatically on cd
-idiomatic_version_file_enable_tools = ["node"]
-# Don't silently download runtimes on cd; run `mise install` explicitly
-auto_install = false

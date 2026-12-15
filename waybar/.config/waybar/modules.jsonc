@@ -78,6 +78,24 @@
     "on-click-right": "nm-connection-editor"
   },
 
+  // left: bluetooth popup (eww) | right: blueman's window
+  // waybar escapes the device names, which strangers can choose
+  "bluetooth": {
+    "format": "󰂯",
+    "format-off": "󰂲",
+    "format-disabled": "󰂲",        // blocked by rfkill
+    "format-no-controller": "󰂲",   // no adapter, or bluetooth.service isn't running
+    "format-connected": "󰂱",
+    "tooltip-format": "Bluetooth on, nothing connected\nclick for devices",
+    "tooltip-format-off": "Bluetooth off\nclick to turn it on",
+    "tooltip-format-disabled": "Bluetooth blocked\nclick to turn it on",
+    "tooltip-format-no-controller": "Bluetooth unavailable\nclick to see why",
+    "tooltip-format-connected": "{device_enumerate}",
+    "tooltip-format-enumerate-connected": "{device_alias}",
+    "tooltip-format-enumerate-connected-battery": "{device_alias}  {device_battery_percentage}%",
+    "on-click": "~/.local/bin/bar-popup toggle bluetooth",
+    "on-click-right": "blueman-manager"
+  },
 
   "battery": {
     "interval": 30,

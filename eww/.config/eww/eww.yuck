@@ -106,6 +106,89 @@
             :onclick "(~/.local/bin/bar-popup close; kitty --class nmtui -e nmtui) &"
       "Network settings…")))
 
+;; ------------------------------------------------ bluetooth (data from ~/.local/bin/bluetooth-menu)
+(defvar bluetooth '{"status": "off", "on": false, "switch": false, "message": "", "hint": "", "paired": [], "nearby": [], "unnamed": 0}')
+(defvar bt_scanning false)
+(defvar bt_status "")
+;; id of the paired device whose "Forget" was clicked once and waits for a second click elsewhere
+(defvar bt_forget "")
+
+(defwindow popup-bluetooth
+  :geometry (geometry :width "360px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (bluetooth-popup))
+
+(defwidget bluetooth-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (box :class "popup-header" :space-evenly false :spacing 8
+      (label :class "popup-title" :halign "start" :hexpand true :text "Bluetooth")
+      (button :class "icon-btn" :tooltip {bt_scanning ? "Stop scanning" : "Scan for new devices"}
+              :visible {bluetooth.on} :onclick "~/.local/bin/bluetooth-menu scan &"
+        (label :class {bt_scanning ? "spin" : ""} :text {bt_scanning ? "󰑓" : "󰑐"}))
+      (button :class "switch ${bluetooth.on ? 'on' : ''}" :visible {bluetooth.switch}
+              :onclick "~/.local/bin/bluetooth-menu power ${bluetooth.on ? 'off' : 'on'} &"
+        {bluetooth.on ? "On" : "Off"}))
+
+    (label :class "status" :visible {bt_status != ""} :halign "start" :xalign 0
+           :wrap true :show-truncated false :text bt_status)
+
+    (box :orientation "v" :space-evenly false :spacing 4 :visible {!bluetooth.on}
+      (label :halign "start" :text {bluetooth.message})
+      (label :class "muted" :visible {bluetooth.hint != ""} :halign "start" :xalign 0
+             :wrap true :show-truncated false :text {bluetooth.hint}))
+
+    (box :orientation "v" :space-evenly false :spacing 10 :visible {bluetooth.on}
+      (label :class "section" :halign "start" :text "PAIRED")
+      (label :class "muted" :visible {arraylength(bluetooth.paired) == 0} :halign "start"
+             :text "Nothing yet: scan to find a device")
+      (scroll :vscroll true :hscroll false :visible {arraylength(bluetooth.paired) > 0}
+              :height {arraylength(bluetooth.paired) < 5 ? arraylength(bluetooth.paired) * 38 : 190}
+        (box :orientation "v" :space-evenly false :spacing 2
+          (for d in {bluetooth.paired}
+            ;; a stack, because :visible inside a (for ...) can leave the row blank
+            (stack :selected {bt_forget == d.id ? 1 : 0} :transition "none" :same-size true
+              (box :space-evenly false
+                (button :class "row ${d.connected ? 'active' : ''}" :hexpand true
+                        :tooltip "${d.connected ? 'Connected: click to disconnect' : 'Click to connect'} · ${d.address}"
+                        :onclick "~/.local/bin/bluetooth-menu pick ${d.id} &"
+                  (box :space-evenly false :spacing 10
+                    (label :class "sig" :text {d.icon})
+                    (label :halign "start" :hexpand true :limit-width 20 :text {d.name})
+                    (label :class "tag" :text {d.battery >= 0 ? "${d.battery}%" : ""})
+                    (label :class "check" :text {d.connected ? "󰄬" : ""})))
+                (button :class "icon-btn forget" :tooltip "Forget this device…"
+                        :onclick "eww update bt_forget=${d.id} &"
+                  "󰩹"))
+              ;; after a click on the bin. Cancel takes its place, so a double click doesn't confirm
+              (box :space-evenly false
+                (label :class "confirm-text" :halign "start" :hexpand true :limit-width 23
+                       :text "Forget ${d.name}?")
+                (button :class "text-btn danger" :onclick "~/.local/bin/bluetooth-menu forget ${d.id} &"
+                  "Forget")
+                (button :class "text-btn" :onclick "eww update bt_forget= &" "Cancel"))))))
+
+      (box :orientation "v" :space-evenly false :spacing 10
+           :visible {bt_scanning || arraylength(bluetooth.nearby) > 0}
+        (label :class "section" :halign "start" :text "NEARBY")
+        (label :class "muted" :visible {arraylength(bluetooth.nearby) == 0} :halign "start"
+               :text "Scanning… Put the device in pairing mode.")
+        (scroll :vscroll true :hscroll false :visible {arraylength(bluetooth.nearby) > 0}
+                :height {arraylength(bluetooth.nearby) < 6 ? arraylength(bluetooth.nearby) * 38 : 228}
+          (box :orientation "v" :space-evenly false :spacing 2
+            (for d in {bluetooth.nearby}
+              (button :class "row" :tooltip "Click to pair · ${d.address}"
+                      :onclick "~/.local/bin/bluetooth-menu pick ${d.id} &"
+                (box :space-evenly false :spacing 10
+                  (label :class "sig" :text {d.icon})
+                  (label :halign "start" :hexpand true :limit-width 28 :text {d.name}))))))
+        (label :class "muted" :visible {bluetooth.unnamed > 0} :halign "start"
+               :text "${bluetooth.unnamed} without a name hidden")))
+
+    (button :class "footer-btn" :onclick "(~/.local/bin/bar-popup close; blueman-manager) &"
+      "Bluetooth settings…")))
+
 ;; ------------------------------------------------ volume (data from ~/.local/bin/audio-menu)
 (defvar audio '{"out": {"vol": 0, "mute": false, "label": ""}, "in": {"vol": 0, "mute": false, "label": ""}, "outputs": [], "inputs": [], "apps": []}')
 

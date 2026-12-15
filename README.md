@@ -177,6 +177,7 @@ Scripts in `bin/.local/bin/`:
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
 | `volume-ctl` | volume and mute keys, waybar volume module, `audio-menu` | changes volume or mute and shows it in a notification that updates in place; volume up also unmutes |
 | `wifi-menu` | wifi popup | lists networks, joins them (wofi password prompt for new secured ones), on/off, disconnect |
+| `bluetooth-menu` | bluetooth popup | on/off, paired devices (connect, disconnect, forget), scanning and pairing, over BlueZ's D-Bus API |
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
 | `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
@@ -255,6 +256,18 @@ get two lock screens. The session also locks before sleep.
 
   New networks are joined over NetworkManager's D-Bus API (libnm, via `python-gobject`), not
   `nmcli`, so the password never shows up in a process's arguments.
+- **Bluetooth** (`bluetooth-menu`, over BlueZ's D-Bus API): on/off, paired devices with battery level
+  when they report one, and nearby devices while scanning.
+  - Click a paired device to connect or disconnect it. The bin asks before forgetting one.
+  - The scan button looks for 30 s. The scan belongs to the process behind the open popup, and BlueZ
+    ends it when that process goes away, so closing the popup always stops it. Devices without a name
+    are only counted.
+  - Click a nearby device to pair, trust and connect it. A phone's code has to be confirmed in wofi
+    (`No` is the first choice), and a keyboard's code to type is shown in a notification.
+  - Pairing registers an agent for that one device and doesn't ask to be the default one, so requests
+    from other devices are refused here and still reach blueman's applet when it runs. The laptop never
+    becomes discoverable: to pair from the other device's side, use `blueman-manager`.
+  - Device names are chosen by strangers, so click handlers only carry an id.
 - **Sound**:
   - output and input volume sliders with mute buttons
   - every usable output and input as a row (e.g. Speakers, and Headphones once plugged in); click
@@ -840,7 +853,13 @@ reboot
 `bootstrap.sh` enables `bluetooth.service`. Without an adapter systemd skips it, which is harmless.
 With one, it starts at boot and powers the adapter on. Many T480 Wi-Fi cards include Bluetooth as a
 USB device: `rfkill list bluetooth` shows `hci0` if there's an adapter, and whether it's blocked.
-Pair devices with `blueman-manager`.
+Pair devices from the Bluetooth popup in the bar, or with `blueman-manager` (right click).
+
+The popup's switch sets BlueZ's `Powered`, which needs no root, and leaves rfkill alone except to lift a
+block when you turn Bluetooth on. Off lasts until the next restart: BlueZ powers adapters on when it
+starts (`AutoEnable`, its default). An rfkill block is different: systemd's saved state is masked here
+and TLP isn't set to switch radios, but ThinkPad firmware can remember its own Bluetooth switch. The
+popup then says "blocked".
 
 ### Corsair M65 Pro RGB: wheel click (middle click) does nothing
 

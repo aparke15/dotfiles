@@ -54,6 +54,7 @@ ITEMS = {
     "pulseaudio": ("Volume", "󰕾", {"on-click": "Sound menu", "on-click-right": "Mute",
                                    "on-click-middle": "Mute microphone"}),
     "network": ("Wi-Fi", "󰖩", {"on-click": "Wi-Fi menu", "on-click-right": "Connection editor"}),
+    "bluetooth": ("Bluetooth", "󰂯", {"on-click": "Bluetooth menu", "on-click-right": "Bluetooth manager"}),
     "battery": ("Battery", "󰁹", {"on-click": "Battery menu"}),
     "backlight": ("Brightness", "󰃠", {"on-click": "Panel with brightness slider"}),
     "tray": ("System tray", "󰘔", {}),

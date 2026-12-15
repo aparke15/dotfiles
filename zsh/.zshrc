@@ -3,6 +3,7 @@
 # --- core opts ---
 setopt autocd extendedglob interactivecomments
 setopt share_history hist_ignore_all_dups hist_reduce_blanks
+setopt hist_ignore_space   # start a command with a space to keep it out of history (tokens, passwords)
 setopt auto_menu complete_in_word always_to_end
 
 HISTFILE=~/.zsh_history
@@ -76,6 +77,13 @@ _at_prompt=0
 if [[ -o interactive && -t 0 && ${+ZSH_EXECUTION_STRING} -eq 0 &&
       -z "${CLAUDECODE:-}${CODEX_CI:-}${CODEX_SANDBOX:-}${AI_AGENT:-}${AGENT:-}" ]]; then
   _at_prompt=1
+fi
+
+# --- atuin: searchable history on Ctrl+R (replaces fzf's, so it has to come after it) ---
+if (( _at_prompt && $+commands[atuin] )); then
+  export ATUIN_CONFIG_DIR="$HOME/.config/atuin"   # newer versions prefer ~/.atuin/config.toml
+  ZSH_AUTOSUGGEST_STRATEGY=(history)              # atuin adds itself in front. keep zsh's as a fallback
+  eval "$(atuin init zsh)"
 fi
 
 # zoxide: `z` and `zi` everywhere; `cd` only jumps at a prompt (below)

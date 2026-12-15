@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# change the volume or mute state and show the result in one notification that updates in place.
+# used by the media keys (hyprland.lua), the waybar volume module and audio-menu.
+#   volume-ctl up|down     default output +/- 5% (stops at 100%). up also unmutes
+#   volume-ctl mute        toggle mute on the default output
+#   volume-ctl mic-mute    toggle mute on the default input
+set -euo pipefail
+
+sink=@DEFAULT_AUDIO_SINK@
+source=@DEFAULT_AUDIO_SOURCE@
+
+# the synchronous hint makes swaync replace the previous one; -e keeps it out of the panel
+notify() {   # icon, title, extra notify-send options
+  notify-send -a volume -e -t 1500 -i "$1" \
+    -h string:x-canonical-private-synchronous:volume "${@:3}" "$2" || true
+}
+
+device=$sink
+case "${1:-}" in
+  up)       change() { wpctl set-mute "$sink" 0 && wpctl set-volume -l 1 "$sink" 5%+; } ;;
+  down)     change() { wpctl set-volume "$sink" 5%-; } ;;
+  mute)     change() { wpctl set-mute "$sink" toggle; } ;;
+  mic-mute) change() { wpctl set-mute "$source" toggle; }; device=$source ;;
+  *) echo "usage: volume-ctl up|down|mute|mic-mute" >&2; exit 2 ;;
+esac
+
+# get-volume prints "Volume: 0.45" or "Volume: 0.45 [MUTED]"
+if ! change || ! state="$(wpctl get-volume "$device")"; then
+  notify dialog-warning "Couldn't change the volume: no audio device?"
+  exit 1
+fi
+[[ "$state" == *MUTED* ]] && muted=1 || muted=0
+
+if [[ "$device" == "$source" ]]; then
+  if ((muted)); then notify microphone-sensitivity-muted-symbolic "Microphone muted"
+  else notify audio-input-microphone-symbolic "Microphone on"; fi
+  exit 0
+fi
+
+read -r _ level _ <<<"$state"
+percent=$((10#${level/./}))
+if ((muted)); then notify audio-volume-muted-symbolic "Muted ($percent%)" -h "int:value:$percent"
+else notify audio-volume-high-symbolic "Volume $percent%" -h "int:value:$percent"; fi

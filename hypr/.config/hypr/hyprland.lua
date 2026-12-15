@@ -229,9 +229,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("kanshi")
     -- hl.exec_cmd("sh -lc 'sleep 1; wallpaper-apply'")
 
-    -- clipboard history (read by cliphist list)
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    -- clipboard history (read by cliphist list), without what password managers mark as secret
+    hl.exec_cmd("wl-paste --type text --watch ~/.local/bin/cliphist-store")
+    hl.exec_cmd("wl-paste --type image --watch ~/.local/bin/cliphist-store")
 
     -- after a sys-update reboot: health-check the session and report via notification
     hl.exec_cmd("sys-update check --auto")
@@ -324,11 +324,11 @@ bind("SUPER + C",         exec("hyprshot -m region -c"),            "Screenshots
 ------------------------------
 -- volume / mic / brightness / media keys
 ------------------------------
--- pipewire via wpctl; brightnessctl for backlight; playerctl for media
-bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), "Media keys|Volume up / down") -- cap at 100%, like waybar
-bind("XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      "Media keys|Volume up / down")
-bind("XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     "Media keys|Mute")
-bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   "Media keys|Mute microphone")
+-- volume-ctl: pipewire via wpctl, plus a notification; brightnessctl for backlight; playerctl for media
+bind("XF86AudioRaiseVolume",  exec("~/.local/bin/volume-ctl up"),                      "Media keys|Volume up / down") -- also unmutes
+bind("XF86AudioLowerVolume",  exec("~/.local/bin/volume-ctl down"),                    "Media keys|Volume up / down")
+bind("XF86AudioMute",         exec("~/.local/bin/volume-ctl mute"),                    "Media keys|Mute")
+bind("XF86AudioMicMute",      exec("~/.local/bin/volume-ctl mic-mute"),                "Media keys|Mute microphone")
 bind("XF86MonBrightnessUp",   exec("brightnessctl -q set 5%+"),                       "Media keys|Brightness up / down")
 bind("XF86MonBrightnessDown", exec("brightnessctl -q -n1 set 5%-"),                   "Media keys|Brightness up / down") -- -n1: never fully black
 bind("XF86AudioPlay",         exec("playerctl play-pause"),                           "Media keys|Play / pause")

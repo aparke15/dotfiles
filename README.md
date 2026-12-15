@@ -13,6 +13,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 - [How the desktop fits together](#how-the-desktop-fits-together)
 - [Shell](#shell)
 - [Containers and local services](#containers-and-local-services)
+- [Coding agents](#coding-agents)
 - [Updating: `sys-update`](#updating-sys-update)
 - [System config (`system/`)](#system-config-system)
 - [Native builds](#native-builds)
@@ -29,7 +30,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 ./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
 ./scripts/bootstrap.sh --dev # same, plus optional dev toolchains (rustup, github-cli)
 ./scripts/dev-setup.sh       # optional: terminal dev CLI suite (neovim, lazygit, gh, xh, yq, ...)
-./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
+./scripts/theme-setup.sh     # gtk/icon/cursor themes, at the versions pinned in the script
 sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
 ```
@@ -40,7 +41,8 @@ Every script is safe to re-run:
 
 - `bootstrap.sh` only does the full `pacman -Syu` on its first run. It leaves a marker in
   `~/.local/state/dotfiles/bootstrapped`, and after that only installs packages that are missing,
-  so updates always go through `sys-update`.
+  so updates always go through `sys-update`. It shows paru's PKGBUILD and asks before building it,
+  and paru then shows the PKGBUILDs of the AUR apps.
 - `stow.sh` leaves existing links alone and removes links to files deleted from the repo.
   It avoids `stow -R` on purpose: that briefly removes `~/.config/hypr`, which Hyprland's
   auto-reload can catch, falling back to a default config.
@@ -50,7 +52,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
-| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`; uses `pacman -S --needed`, never `-Syu`) |
+| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`, `atuin`) and [tools for coding agents](#coding-agents); uses `pacman -S --needed`, never `-Syu` |
 | `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP, zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
@@ -61,7 +63,8 @@ Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or ne
 a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
 scripts, and parses the greetd, Starship, mise, and Podman TOML, Waybar and SwayNC JSON/JSONC, and
 Fontconfig XML. The `bar-menu`, `sys-update`, `boot-backup`, `session`, `scratch-term`, and
-`dev-session` tests use temporary state and mock desktop, LVM, and package commands. With `tmux`
+`dev-session` tests use temporary state and mock desktop, LVM, and package commands, as do those for
+the bootstrap, theme, and system setup scripts. With `tmux`
 installed, `tmux.conf` and `dev-session` are also tested on a private tmux server.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
@@ -72,6 +75,14 @@ required for schema validation. On Arch this is available as `python-jsonschema`
 
 The checker reports unavailable optional checks, continues after failures, and exits nonzero if
 any check fails. Fixtures and compilation output are cleaned up from the checkout on exit.
+
+GitHub Actions runs it on every pull request and on pushes to `main`, in an Arch container with all
+the optional tools (`.github/workflows/check.yml`).
+
+`./scripts/install-hooks.sh` optionally installs a pre-commit hook that scans staged changes with
+`gitleaks` (if installed) and then runs the checker. It covers every worktree of the clone and won't
+replace a hook you already have. `git commit --no-verify` skips it once; delete
+`.git/hooks/pre-commit` to remove it.
 
 ## What's in here
 
@@ -87,6 +98,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
+| `atuin` | `~/.config/atuin/config.toml` | searchable shell history on `Ctrl + R`, local only (no sync, no update checks) |
 | `podman` | `~/.config/containers/containers.conf`, `~/.config/distrobox/distrobox.ini` | rootless Podman defaults and an Ubuntu 24.04 box template |
 | `ccache` | `~/.config/ccache/ccache.conf` | compressed 5 GB compiler cache |
 | `pacman` | `~/.config/pacman/makepkg.conf` | enables ccache and parallel make jobs for AUR builds |
@@ -147,7 +159,10 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `scratch-term` | `SUPER + SHIFT + Return` | shows or hides the persistent terminal: kitty in the scratchpad, attached to the tmux session `main` |
 | `dev-session` | you, tmux `prefix + f` | fzf project switcher: one tmux session per project |
-| `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one; cancelling with `Esc` changes nothing |
+| `wt` | you, agents | one git worktree per branch, next to the repo: [Coding agents](#coding-agents) |
+| `agent-run` | you | runs a command with a memory cap: [Coding agents](#coding-agents) |
+| `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one, `wipe` clears everything after asking; cancelling with `Esc` changes nothing |
+| `cliphist-store` | `wl-paste --watch`, from login | saves each copy to the clipboard history (last 200), except what a password manager marks as secret |
 | `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
@@ -160,6 +175,7 @@ Scripts in `bin/.local/bin/`:
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
+| `volume-ctl` | volume and mute keys, waybar volume module, `audio-menu` | changes volume or mute and shows it in a notification that updates in place; volume up also unmutes |
 | `wifi-menu` | wifi popup | lists networks, joins them (wofi password prompt for new secured ones), on/off, disconnect |
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
@@ -168,7 +184,7 @@ Scripts in `bin/.local/bin/`:
 ## How the desktop fits together
 
 **At login** `hyprland.lua` starts: polkit agent, desktop portals, hyprpaper, hypridle, waybar,
-swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist store`), and the post-update health
+swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist-store`), and the post-update health
 check. It also loads the Hyprspace plugin.
 
 **Idle** (`hypridle.conf`):
@@ -228,8 +244,10 @@ get two lock screens. The session also locks before sleep.
 - If `~/.local/bin/<name>-menu` exists, it runs with `refresh` before the window shows (so data is
   never stale) and with `open` in the background afterwards (for slow things like a wifi scan).
 - **Wi-Fi**: on/off, the current network with Disconnect, and nearby networks (one row per network
-  at its strongest signal; hidden networks skipped). Click a row to join:
-  - saved and open networks connect straight away
+  at its strongest signal; hidden networks skipped). A secured and an open network with the same
+  name get separate rows, and only the one a saved profile fits is marked saved. Click a row to join:
+  - saved networks activate their profile (by UUID), so a look-alike with other security is never used
+  - open networks connect straight away
   - new secured ones ask for the password with a hidden wofi prompt
   - enterprise (802.1X) networks point you to the connection editor
   - a failed join deletes the profile it created (by UUID, so never one you already had), and a
@@ -272,6 +290,7 @@ get two lock screens. The session also locks before sleep.
     that don't support them.
   - when several players are open, chips pick which one the card controls
   - artwork from `file://` URLs is used directly; web artwork is cached in `~/.cache/media-art/`
+    (up to 5 MB each, deleted after 30 days without use)
   - the bar module streams `playerctl --follow`, so it updates instantly. Its `playerctl` child
     exits with it, so waybar reloads don't leave processes behind.
 - **System monitor** (`CPU% temp°` at the left of the bar's right side, updated every 3 s):
@@ -455,8 +474,12 @@ in its terminals.
   `direnv allow` (e.g., loading `.env` / `.envrc.local` or activating a project virtualenv) and
   unloads them on leaving the directory.
 - **Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `github-cli`
-  (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, and `hyperfine` (with a note for
-  optional `atuin`), then stows their Gruvbox configs.
+  (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, `hyperfine`, `atuin` and the
+  [tools for coding agents](#coding-agents), then stows their configs.
+- **atuin** takes over `Ctrl + R` when it's installed; otherwise fzf keeps it. It records the folder
+  and exit code of each command in `~/.atuin` and sends nothing anywhere. Its built-in filter skips
+  commands containing common token formats (AWS, GitHub, Slack, Stripe), but not every secret: start
+  a command with a space to keep it out. Run `atuin import zsh` once to bring in existing history.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Containers and local services
@@ -527,6 +550,37 @@ under `~/boxes` is kept on disk.
 `podman system prune --filter "until=168h"` also clears unused resources such as stopped
 containers, which can include a stopped Distrobox. Review the confirmation before proceeding.
 
+## Coding agents
+
+`./scripts/dev-setup.sh` installs what agents use: `bubblewrap` and `socat` (Claude Code's sandbox),
+`just`, `ast-grep`, `gitleaks`, `git-absorb`, `actionlint` and `shfmt`. In this repo, `just` lists the
+common commands.
+
+**Parallel work** (`wt`): `wt add feat/x` makes a worktree in `../<repo>-feat-x` and prints its path,
+`wt` lists them, and `wt rm feat/x` removes one but keeps the branch. `dev-session` names sessions
+after folders, so `dev-session "$(wt add feat/x)"` opens it in its own tmux session.
+
+**Memory cap** (`agent-run`): `agent-run claude` limits the agent and everything it starts to 12 GiB of
+RAM and 2 GiB of swap, with half the usual CPU share when the CPU is busy. Over the cap, the kernel
+kills a process inside it, usually the runaway compiler, and the agent carries on. That should happen
+well before earlyoom has to act on the whole system. Use `--mem 6G` for another size.
+
+**Claude Code settings**: `claude/settings.example.json` is a starting point to merge by hand into
+`~/.claude/settings.json`. It isn't stowed, because Claude Code writes to that file itself. Add its
+entries to the lists you already have.
+
+- `permissions.deny` stops Claude's own file tools, and shell commands it recognises such as `cat`,
+  from reading SSH and GPG keys, saved window sessions and `.env` files. It also stops edits to them.
+- Deny rules alone **don't** stop a script that opens the file itself, or a command that never names
+  it (`grep -r`). The sandbox does: it applies the same rules to every process a command starts. It
+  also limits writes to the project folder and asks about new network hosts.
+- `failIfUnavailable` makes Claude Code refuse to start if the sandbox can't, instead of quietly
+  running without it. The `ask` rule prompts when Claude wants to rerun a command outside the sandbox.
+- Not covered: hooks and MCP servers, commands you approve outside the sandbox, secrets in environment
+  variables, other credentials (npm, `gh`), and `.env` names not on the list (`.env.staging`). The
+  docs say the sandbox [isn't a security boundary](https://code.claude.com/docs/en/sandboxing): use a
+  container or VM for code you don't trust.
+
 ## Updating: `sys-update`
 
 Run `sys-update` instead of `paru -Syu`. It exists because Hyprland updates can change the config
@@ -561,7 +615,7 @@ The health check (`sys-update check`, runnable any time) confirms:
 - Hyprspace is loaded.
 - waybar, swaync, hypridle, hyprpaper, kanshi, the portal and clipboard history are running.
 - The running kernel matches the installed modules, and no system or user services have failed.
-- Network and audio work.
+- Network and audio work. A muted output adds a warning; having only the dummy output is a problem.
 - The battery charge limits and zram swap are active.
 - `earlyoom.service` is active. An inactive service adds a warning.
 - No LVM snapshot is 70% full or more. In a terminal, it also offers to remove pre-update snapshots
@@ -635,9 +689,14 @@ snapshot with it before each update. Don't add `timeshift-autosnap`, which would
 `system/` holds files for `/etc` and `/usr/local` that `system-setup.sh` **copies** into place rather than
 stowing. `/home` is a separate volume, and some of these are read at boot before it's mounted,
 so a symlink into this repo would point at nothing. The copies are also owned by root, so a
-program running as your user can't change them. After editing one, re-run
+program running as your user can't change them. After editing one, commit it and re-run
 `./scripts/system-setup.sh`. The first time it would replace a different file, such as the stock
 config from a package, it keeps that file next to the new one as `*.orig`.
+
+It shows a diff of everything that would change and asks once before copying. Only files tracked
+by git are copied, and it refuses to run while `system/` has uncommitted changes. `--force` allows
+those for tracked files, but never copies untracked ones. `--dry-run` only shows the diffs, without
+sudo. Deleting a file from `system/` doesn't remove its copy in `/`.
 
 - **Login screen** (`greetd/config.toml`): tuigreet on VT 1. It remembers the last user and
   launches `hyprland-login` (in `/usr/local/bin`): [Session](#how-the-desktop-fits-together).
@@ -791,6 +850,13 @@ reboot
 ```
 
 ## Hardware notes
+
+### Bluetooth
+
+`bootstrap.sh` enables `bluetooth.service`. Without an adapter systemd skips it, which is harmless.
+With one, it starts at boot and powers the adapter on. Many T480 Wi-Fi cards include Bluetooth as a
+USB device: `rfkill list bluetooth` shows `hci0` if there's an adapter, and whether it's blocked.
+Pair devices with `blueman-manager`.
 
 ### Corsair M65 Pro RGB: wheel click (middle click) does nothing
 

@@ -5,10 +5,11 @@
   wifi-menu refresh       push current state to eww (variable "wifi")
   wifi-menu rescan        ask NetworkManager for a fresh scan, then refresh
   wifi-menu radio         turn wifi on/off
-  wifi-menu pick <idx>    connect to network <idx> from the last refresh
-                          (asks for a password with wofi if it's secured and not saved)
+  wifi-menu pick <id>     connect to network <id> from the last refresh: a saved one by its profile,
+                          a new one by making a profile (asks for a password with wofi if secured)
   wifi-menu disconnect
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -18,6 +19,17 @@ import uuid
 
 CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "wifi-menu.json")
 SIGNAL_ICONS = ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"]
+
+# access point flag (nmcli's WPA-FLAGS / RSN-FLAGS) -> the saved profiles' key-mgmt that can use it,
+# following NetworkManager's own check. "" is a profile without security.
+KEY_MGMT = {
+    "psk": {"wpa-psk"},
+    "sae": {"sae", "wpa-psk"},  # wpa-psk profiles do WPA3 too
+    "owe": {"owe"},
+    "802.1X": {"wpa-eap", "ieee8021x"},
+    "wpa-eap-suite-b-192": {"wpa-eap-suite-b-192"},
+}
+PASSWORD_ONLY = {"wpa-psk", "sae", "none"}  # "none" is WEP
 
 
 def nm(*args, timeout=30):
@@ -60,49 +72,96 @@ def wifi_device():
     return None
 
 
-def saved_ssids():
-    """SSIDs of every saved wifi profile, in two nmcli calls however many there are."""
-    names = []
-    for _ in range(3):
-        profiles = []
-        for line in nm("-t", "-f", "UUID,TYPE,NAME", "connection", "show").stdout.splitlines():
-            uid, typ, name = fields(line)[:3]
-            if typ == "802-11-wireless":
-                profiles.append((uid, name))
-        names = [name for _, name in profiles]
-        if not profiles:
-            break
-        ids = [arg for uid, _ in profiles for arg in ("uuid", uid)]
-        # one "802-11-wireless.ssid:<ssid>" line per profile; not escaped, unlike the listing above
-        r = nm("-t", "-e", "no", "-f", "802-11-wireless.ssid", "connection", "show", *ids)
-        if r.returncode == 0:
-            return {line.partition(":")[2] for line in r.stdout.splitlines() if line}
-        # nmcli gives up if any profile was deleted since the listing: list again
-    return set(names)  # profiles are named after their SSID unless renamed
+def ssid_text(raw):
+    """an SSID's bytes as nmcli and libnm show them."""
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        import gi
+        gi.require_version("NM", "1.0")
+        from gi.repository import NM
+        return NM.utils_ssid_to_utf8(raw)
+
+
+def saved_profiles():
+    """Every saved wifi profile that joins a network, last used first, in two nmcli calls."""
+    ids = []
+    for line in nm("-t", "-f", "UUID,TYPE", "connection", "show").stdout.splitlines():
+        uid, typ = fields(line)[:2]
+        if typ == "802-11-wireless":
+            ids.append(uid)
+    if not ids:
+        return []
+
+    def show(uids):
+        # "<property>:<value>" lines, not escaped; the ssid comes last because it can hold anything
+        return nm("-t", "-e", "no", "-f", "connection.uuid,connection.timestamp,802-11-wireless.mode,"
+                  "802-11-wireless-security.key-mgmt,802-11-wireless.ssid",
+                  "connection", "show", *[arg for uid in uids for arg in ("uuid", uid)])
+
+    r = show(ids)
+    # nmcli gives up if any profile was deleted since the listing: ask for them one by one
+    out = r.stdout if r.returncode == 0 else "\n".join(show([uid]).stdout for uid in ids)
+    profiles = []
+    for line in out.split("\n"):
+        key, _, value = line.partition(":")
+        if key == "connection.uuid":
+            profiles.append({})
+        if profiles:
+            profiles[-1].setdefault(key, value)
+    profiles = [{"uuid": p["connection.uuid"], "ssid": p.get("802-11-wireless.ssid", ""),
+                 "key_mgmt": p.get("802-11-wireless-security.key-mgmt", ""),
+                 "used": int(p.get("connection.timestamp") or 0)}
+                for p in profiles
+                if p.get("802-11-wireless.mode", "") in ("", "infrastructure")]  # not our own hotspot
+    return sorted(profiles, key=lambda p: -p["used"])
+
+
+def usable_key_mgmt(security, flags):
+    """the profile key-mgmt values that fit an access point."""
+    fits = set().union(*(KEY_MGMT.get(flag, ()) for flag in flags.split()))
+    if security in ("", "--") or "OWE-TM" in security:  # OWE-TM: open, pointing to an encrypted twin
+        fits.add("")
+    elif security.strip() == "WEP":
+        fits |= {"none", "ieee8021x"}
+    return fits
 
 
 def state():
+    """One row per (SSID, secured or not), so an open look-alike never hides behind a saved network.
+
+    OWE ("enhanced open") counts as not secured: it's encrypted, but asks for no password and
+    proves nothing about who runs the network."""
     enabled = nm("radio", "wifi").stdout.strip() == "enabled"
     networks = {}
     if enabled:
-        saved = saved_ssids()
-        out = nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no").stdout
+        # SSID-HEX, because nmcli prints a newline in an SSID as is: anyone could broadcast fake rows
+        out = nm("-t", "-f", "IN-USE,SSID-HEX,SIGNAL,SECURITY,WPA-FLAGS,RSN-FLAGS",
+                 "device", "wifi", "list", "--rescan", "no").stdout
         for line in out.splitlines():
-            in_use, ssid, signal, security = (fields(line) + ["", "", "0", ""])[:4]
-            if not ssid:  # hidden network
+            in_use, ssid, signal, security, wpa, rsn = fields(line)
+            raw = bytes.fromhex(ssid)
+            if not raw.strip(b"\0"):  # hidden network
                 continue
-            signal = int(signal or 0)
-            net = networks.setdefault(ssid, {
-                "ssid": ssid, "signal": 0, "active": False,
-                "secure": security not in ("", "--"), "security": security,
-                "saved": ssid in saved,
+            fits = usable_key_mgmt(security, f"{wpa} {rsn}")
+            secure = not fits or not fits <= {"", "owe"}
+            net = networks.setdefault((raw, secure), {
+                "ssid": ssid_text(raw), "signal": 0, "active": False, "secure": secure, "fits": set(),
             })
-            net["signal"] = max(net["signal"], signal)
+            net["signal"] = max(net["signal"], int(signal or 0))
             net["active"] = net["active"] or in_use.strip() == "*"
-    nets = sorted(networks.values(), key=lambda n: (not n["active"], not n["saved"], -n["signal"]))
-    for i, n in enumerate(nets):
-        n["idx"] = i
+            net["fits"] |= fits
+    profiles = saved_profiles() if networks else []
+    for (raw, secure), n in networks.items():
+        fits = n.pop("fits")
+        n["uuid"] = next((p["uuid"] for p in profiles
+                          if p["ssid"] == n["ssid"] and p["key_mgmt"] in fits), "")
+        n["saved"] = bool(n["uuid"])
+        n["enterprise"] = secure and not fits & PASSWORD_ONLY
         n["icon"] = SIGNAL_ICONS[min(4, n["signal"] // 20)]
+        # what a click on this row means. A position would point at another row after a rescan.
+        n["id"] = hashlib.sha256(repr((raw, secure, n["uuid"])).encode()).hexdigest()[:16]
+    nets = sorted(networks.values(), key=lambda n: (not n["active"], not n["saved"], -n["signal"]))
     current = next((n["ssid"] for n in nets if n["active"]), "")
     return {"enabled": enabled, "current": current, "networks": nets}
 
@@ -181,13 +240,25 @@ def join_new(ssid, password=None, timeout=60):
         client = NM.Client.new(None)
     except GLib.Error as e:
         return False, e.message
-    found = [(ap.get_strength(), dev, ap)
+
+    def rank(ap):
+        """0 if the access point isn't the kind that was clicked; the best protected kind wins,
+        so a WEP or open look-alike with a stronger signal doesn't."""
+        wpa = ap.get_wpa_flags() | ap.get_rsn_flags()
+        wep = not wpa and ap.get_flags() & getattr(NM, "80211ApFlags").PRIVACY
+        if password is not None:
+            return 2 if wpa & (Sec.KEY_MGMT_PSK | Sec.KEY_MGMT_SAE) else 1 if wep else 0
+        if wpa & Sec.KEY_MGMT_OWE:
+            return 2
+        return 1 if wpa & Sec.KEY_MGMT_OWE_TM or not (wpa or wep) else 0
+
+    found = [(rank(ap), ap.get_strength(), dev, ap)
              for dev in client.get_devices() if isinstance(dev, NM.DeviceWifi)
              for ap in dev.get_access_points()
-             if ap.get_ssid() and NM.utils_ssid_to_utf8(ap.get_ssid().get_data()) == ssid]
+             if ap.get_ssid() and NM.utils_ssid_to_utf8(ap.get_ssid().get_data()) == ssid and rank(ap)]
     if not found:
         return False, "network not found"
-    _, dev, ap = max(found, key=lambda f: f[0])
+    _, _, dev, ap = max(found, key=lambda f: f[:2])
 
     # NetworkManager fills in everything left out here from the access point
     profile = NM.SimpleConnection.new()
@@ -211,19 +282,24 @@ def join_new(ssid, password=None, timeout=60):
     return result["ok"], result["err"]
 
 
-def connect_saved(ssid):
+def connect_saved(uid):
+    """Activate a saved profile. NetworkManager only uses access points that fit its security, and
+    unlike `nmcli device wifi connect <ssid>` this never creates a profile."""
     try:
-        r = nm("device", "wifi", "connect", ssid, timeout=60)
+        r = nm("connection", "up", "uuid", uid, timeout=60)
     except subprocess.TimeoutExpired:
         return False, "timed out"
     return r.returncode == 0, (r.stderr or r.stdout).split("Error:")[-1].strip()
 
 
-def pick(idx):
+def pick(net_id):
     try:
         with open(CACHE) as f:
-            net = json.load(f)["networks"][int(idx)]
-    except (OSError, ValueError, IndexError, KeyError):
+            net = next((n for n in json.load(f)["networks"] if n["id"] == net_id), None)
+    except (OSError, ValueError, KeyError):
+        return
+    if net is None:  # the list changed since the click
+        refresh()
         return
     ssid = net["ssid"]
     if net["active"]:
@@ -231,7 +307,7 @@ def pick(idx):
 
     password = None
     if net["secure"] and not net["saved"]:
-        if "EAP" in net["security"] or "802.1X" in net["security"]:
+        if net["enterprise"]:
             notify(f"{ssid} needs enterprise login", "Set it up in the connection editor (right-click the wifi icon).")
             return
         subprocess.run([os.path.expanduser("~/.local/bin/bar-popup"), "close"])
@@ -240,7 +316,7 @@ def pick(idx):
             return
 
     eww(f"wifi_status=Connecting to {ssid}…")
-    ok, err = connect_saved(ssid) if net["saved"] else join_new(ssid, password)
+    ok, err = connect_saved(net["uuid"]) if net["saved"] else join_new(ssid, password)
     if ok:
         eww("wifi_status=")
         notify(f"Connected to {ssid}")

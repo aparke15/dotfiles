@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 packages=(
+  atuin
   ccache
   fonts
   environment
@@ -26,6 +27,9 @@ packages=(
   bin
   apps
 )
+
+# a real folder, not a link into the repo: `systemctl --user enable` writes its links there
+mkdir -p "$HOME/.config/systemd/user"
 
 # plain stow leaves existing links alone. (not stow -R: that unlinks and relinks everything,
 # and Hyprland's auto-reload can catch ~/.config/hypr missing and fall back to a default config.)

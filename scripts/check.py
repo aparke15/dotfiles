@@ -24,6 +24,10 @@ SCHEMAS = (
     Path("/usr/share/swaync/configSchema.json"),
 )
 
+# Named explicitly because ruff's default set changes between releases: errors, pyflakes, bugbear.
+# Not the two style rules the scripts don't follow: names like `l` and zip() without strict=.
+RUFF_RULES = ("--select=E4,E7,E9,F,B,PLE", "--ignore=E741,B905")
+
 JSON_STRING = r'"(?:\\.|[^"\\])*"'
 JSONC_TOKEN = re.compile(rf"{JSON_STRING}|//[^\r\n]*|/\*.*?\*/", re.DOTALL)
 TRAILING_COMMA = re.compile(rf"{JSON_STRING}|(?<=[^\s\[{{,:])[ \t\r\n]*,(?=[ \t\r\n]*[}}\]])")
@@ -159,7 +163,7 @@ def main(scratch):
         print("Ruff")
         if python:
             failures += run(["ruff", "check", "--isolated", "--no-cache", "--output-format=concise",
-                             *python], env)
+                             *RUFF_RULES, *python], env)
     else:
         print("SKIP Ruff (ruff is unavailable)")
 

@@ -1,0 +1,42 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: archlinux:latest   # rolling on purpose: the laptop runs current Arch packages too
+    steps:
+      # git has to be there before checkout, or checkout downloads an archive without .git.
+      # diffutils, jq and fd are for the tests, swaync for its config schema.
+      - name: Install the checker's tools
+        run: >-
+          pacman -Syu --noconfirm --needed
+          git python zsh shellcheck ruff lua tmux libxml2 desktop-file-utils
+          python-jsonschema swaync diffutils jq fd actionlint
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      # the checkout belongs to the runner's user, not the container's root. --system, because
+      # check.py gives git an empty $HOME, where it wouldn't see checkout's own --global setting.
+      - name: Let git read the checkout
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Lint the workflows
+        run: actionlint
+
+      - name: Run the checks
+        run: ./scripts/check.sh

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# the checks behind the optional pre-commit hook (scripts/install-hooks.sh). git runs it at the top
+# of the worktree being committed from.
+set -euo pipefail
+
+# first, while git's own variables still point at the index being committed
+if command -v gitleaks >/dev/null; then
+  gitleaks git --pre-commit --staged --redact --verbose --no-banner
+else
+  echo "pre-commit: gitleaks isn't installed, skipping the secret scan" >&2
+fi
+
+# git sets GIT_DIR, GIT_INDEX_FILE etc. for hooks. drop them, so git commands in the tests
+# can't act on this repo by accident.
+mapfile -t git_vars < <(git rev-parse --local-env-vars)
+unset "${git_vars[@]}"
+exec ./scripts/check.sh   # checks the files on disk, including changes that aren't staged

@@ -29,7 +29,8 @@ else
 fi
 
 pkgs=(
-  # hypr stack
+  # hypr stack (uwsm runs the session under systemd)
+  uwsm
   hyprland hyprpaper hyprlock hypridle hyprsunset waybar wofi swaync hyprshot
   wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
   polkit-gnome pipewire pipewire-pulse wireplumber pavucontrol   # pipewire-pulse: waybar volume + pactl
@@ -125,8 +126,9 @@ if command -v mise >/dev/null 2>&1; then
 fi
 
 # swaync runs as its systemd user service: hyprland.lua starts it after importing the session
-# environment, and D-Bus starts the same service on demand. keep it out of graphical-session
-# (it'd start before WAYLAND_DISPLAY is known).
+# environment, and D-Bus starts the same service on demand. keep it out of graphical-session:
+# uwsm waits for WAYLAND_DISPLAY before that target, but a plain Hyprland login (the fallback)
+# doesn't, and swaync would be skipped there.
 systemctl --user disable swaync.service 2>/dev/null || true
 
 # greetd config, battery care, zram swap, pacman cache cleanup, fwupd

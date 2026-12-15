@@ -14,19 +14,25 @@
 ------------------------------
 -- environment variables
 ------------------------------
--- tell apps we're on wayland and pick themes/toolkits behavior
-hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
-hl.env("XDG_SESSION_TYPE", "wayland")
-hl.env("MOZ_ENABLE_WAYLAND", "1")                  -- firefox wayland
-hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
-hl.env("QT_QPA_PLATFORM", "wayland;xcb")           -- prefer Wayland, fall back to XWayland
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")            -- qt theming via qt6ct
-hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
-hl.env("GTK_THEME", "Gruvbox-Yellow-Dark-Compact-Medium") -- you can switch later via nwg-look
-hl.env("GTK_ICON_THEME", "Gruvbox-Plus-Dark")
-hl.env("XCURSOR_THEME", "phinger-cursors-gruvbox-material")
-hl.env("XCURSOR_SIZE", "24")
--- greetd starts Hyprland without the shell's PATH, so add ~/.local/bin, the mise shims (node, pnpm)
+-- under uwsm, systemd starts Hyprland (MANAGERPID is set, the same test Hyprland uses) with the
+-- variables from environment.d, the one place for them. a plain login doesn't read that, so set
+-- them here: keep the two in step.
+local under_uwsm = os.getenv("MANAGERPID") ~= nil
+if not under_uwsm then
+    -- tell apps we're on wayland and pick themes/toolkits behavior
+    hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+    hl.env("XDG_SESSION_TYPE", "wayland")
+    hl.env("MOZ_ENABLE_WAYLAND", "1")                  -- firefox wayland
+    hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+    hl.env("QT_QPA_PLATFORM", "wayland;xcb")           -- prefer Wayland, fall back to XWayland
+    hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")            -- qt theming via qt6ct
+    hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+    hl.env("GTK_THEME", "Gruvbox-Yellow-Dark-Compact-Medium") -- you can switch later via nwg-look
+    hl.env("GTK_ICON_THEME", "Gruvbox-Plus-Dark")
+    hl.env("XCURSOR_THEME", "phinger-cursors-gruvbox-material")
+    hl.env("XCURSOR_SIZE", "24")
+end
+-- a plain login starts Hyprland without the shell's PATH, so add ~/.local/bin, the mise shims (node, pnpm)
 -- and pnpm's global binaries for binds and everything Hyprland launches. keep in step with
 -- ~/.zshenv and environment.d (only what's missing: hyprctl reload re-runs this file)
 local home = os.getenv("HOME")
@@ -201,7 +207,14 @@ hl.window_rule({
 hl.on("hyprland.start", function()
     -- Import the session environment before starting swaync and refreshing the portals.
     -- Restart the Hyprland backend before the main portal discovers its backends.
-    hl.exec_cmd([[sh -c 'dbus-update-activation-environment --systemd --all && {
+    -- Under uwsm, Hyprland leaves WAYLAND_DISPLAY to us: without it in systemd's environment, uwsm
+    -- ends the session after 30 seconds. Never --all there, it would leak the unit's own variables.
+    local import = "dbus-update-activation-environment --systemd --all"
+    if under_uwsm then
+        import = "{ uwsm finalize HYPRLAND_INSTANCE_SIGNATURE || dbus-update-activation-environment"
+            .. " --systemd WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE; }"
+    end
+    hl.exec_cmd("sh -c '" .. import .. [[ && {
         systemctl --user start swaync.service
         systemctl --user restart xdg-desktop-portal-hyprland.service
         systemctl --user restart xdg-desktop-portal.service

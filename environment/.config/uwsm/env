@@ -1,0 +1,10 @@
+# sourced by uwsm (sh) before it starts Hyprland.
+# uwsm puts the login shell's PATH over the one from environment.d, so apply environment.d again:
+# ~/.config/environment.d/10-session.conf stays the one place for the session's variables.
+_generator=/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator
+if [ -x "$_generator" ]; then
+  set -a
+  eval "$("$_generator")"
+  set +a
+fi
+unset _generator

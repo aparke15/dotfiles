@@ -42,7 +42,7 @@ SNAP_WARN=70          # percent full
 # packages whose updates most often break the desktop; called out before and after the update
 WATCH=(hyprland hyprlang hyprutils hyprcursor hyprgraphics aquamarine hyprwayland-scanner
        hypridle hyprlock hyprpaper hyprland-guiutils xdg-desktop-portal-hyprland
-       waybar swaync wofi kitty greetd greetd-tuigreet mesa vulkan-intel
+       uwsm waybar swaync wofi kitty greetd greetd-tuigreet mesa vulkan-intel
        linux linux-lts grub systemd pipewire wireplumber networkmanager tlp)
 
 mkdir -p "$STATE"
@@ -651,21 +651,38 @@ check_paper_config() {
 check_greetd_config() {
   local out status=0
   out="$(python3 - "$GREETD_CONF" 2>&1 <<'PY'
+import shlex
+import shutil
 import sys
 import tomllib
 
 try:
     with open(sys.argv[1], "rb") as config:
-        tomllib.load(config)
-except (OSError, ValueError) as error:
-    sys.exit(str(error))
+        greeter = shlex.split(tomllib.load(config)["default_session"]["command"])
+    commands = greeter[:1]
+    if "--cmd" in greeter:
+        commands.append(shlex.split(greeter[greeter.index("--cmd") + 1])[0])
+except (OSError, ValueError, KeyError, IndexError) as error:
+    sys.exit(f"{type(error).__name__}: {error}")
+missing = [command for command in commands if not shutil.which(command)]
+if missing:
+    sys.exit(f"not installed: {' '.join(missing)} (the login screen would fail)")
 PY
   )" || status=$?
   if (( status == 0 )); then
-    ok "$GREETD_CONF parses as TOML"
+    ok "$GREETD_CONF parses and its commands are installed"
   else
     log "$out"
-    config_failed "$GREETD_CONF TOML verification failed" "$status" "$out"
+    config_failed "$GREETD_CONF verification failed" "$status" "$out"
+  fi
+}
+
+check_uwsm() {   # the same dry run as hyprland-login
+  command -v uwsm >/dev/null || return 0
+  if uwsm start -n -e -D Hyprland hyprland.desktop >>"$LOG" 2>&1; then
+    ok "uwsm can start Hyprland"
+  else
+    warn "uwsm can't start Hyprland (log: $LOG): the next login falls back to plain Hyprland"
   fi
 }
 
@@ -750,6 +767,7 @@ verify() {
   check_idle_config
   check_paper_config
   check_greetd_config
+  check_uwsm
   check_kernels
   build_plugin
   check_pacnew
@@ -800,6 +818,9 @@ session_check() {
 
   grep -q Hyprspace < <(hyprctl plugin list 2>/dev/null) && ok "Hyprspace overview loaded" \
     || warn "Hyprspace not loaded (overview off). run: sys-update verify, then log out and in"
+
+  if systemctl --user --quiet is-active 'wayland-wm@*.service'; then ok "session managed by uwsm"
+  else info "plain Hyprland session (not under uwsm)"; fi
 
   local p
   for p in waybar swaync hypridle hyprpaper kanshi xdg-desktop-portal-hyprland; do

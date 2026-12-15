@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold rsync
+sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold rsync uwsm
 
 # copy config files. the first time one would replace a different file (e.g. a package's stock
 # config), that file is kept as *.orig. a symlink (from the old stow setup) is just replaced.
@@ -19,10 +19,15 @@ while IFS= read -r -d '' f; do
     sudo cp -a "$dest" "$dest.orig"
     echo "backed up $dest to $dest.orig"
   fi
+  # never point the login screen at a command that isn't there
+  if [[ "$dest" == /etc/greetd/config.toml && ! -x /usr/local/bin/hyprland-login ]]; then
+    echo "kept $dest: /usr/local/bin/hyprland-login isn't installed" >&2
+    continue
+  fi
   mode=644; [[ -x "$f" ]] && mode=755
   sudo install -Dm"$mode" "$f" "$dest"
   echo "installed $dest"
-done < <(find system -type f -print0)
+done < <(find system/usr system/etc -type f -print0)   # commands before the configs that use them
 
 # TLP: power saving + charge thresholds. it manages radios itself, so mask systemd-rfkill
 sudo systemctl mask systemd-rfkill.service systemd-rfkill.socket

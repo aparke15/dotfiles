@@ -228,8 +228,10 @@ get two lock screens. The session also locks before sleep.
 - If `~/.local/bin/<name>-menu` exists, it runs with `refresh` before the window shows (so data is
   never stale) and with `open` in the background afterwards (for slow things like a wifi scan).
 - **Wi-Fi**: on/off, the current network with Disconnect, and nearby networks (one row per network
-  at its strongest signal; hidden networks skipped). Click a row to join:
-  - saved and open networks connect straight away
+  at its strongest signal; hidden networks skipped). A secured and an open network with the same
+  name get separate rows, and only the one a saved profile fits is marked saved. Click a row to join:
+  - saved networks activate their profile (by UUID), so a look-alike with other security is never used
+  - open networks connect straight away
   - new secured ones ask for the password with a hidden wofi prompt
   - enterprise (802.1X) networks point you to the connection editor
   - a failed join deletes the profile it created (by UUID, so never one you already had), and a

@@ -73,6 +73,14 @@ required for schema validation. On Arch this is available as `python-jsonschema`
 The checker reports unavailable optional checks, continues after failures, and exits nonzero if
 any check fails. Fixtures and compilation output are cleaned up from the checkout on exit.
 
+GitHub Actions runs it on every pull request and on pushes to `main`, in an Arch container with all
+the optional tools (`.github/workflows/check.yml`).
+
+`./scripts/install-hooks.sh` optionally installs a pre-commit hook that scans staged changes with
+`gitleaks` (if installed) and then runs the checker. It covers every worktree of the clone and won't
+replace a hook you already have. `git commit --no-verify` skips it once; delete
+`.git/hooks/pre-commit` to remove it.
+
 ## What's in here
 
 | Package | Configures | Notes |

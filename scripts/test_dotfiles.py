@@ -393,6 +393,27 @@ class SessionPathTest(SysUpdateCase):
         self.assertIn("not on the session PATH: pnpm ", self.check(["node"]))
 
 
+class GreetdConfigTest(SysUpdateCase):
+    def check(self, text):
+        config = self.tmp / "greetd.toml"
+        config.write_text(text, encoding="utf-8")
+        (self.commands / "python3").symlink_to(sys.executable)
+        self.mock_command("tuigreet", "")
+        self.mock_command("installed", "")
+        script = 'source "$1" watchlist >/dev/null || exit\nGREETD_CONF="$2"\ncheck_greetd_config'
+        return subprocess.run(
+            [self.bash, "--noprofile", "--norc", "-c", script, "fixture", BIN / "sys-update", config],
+            env=self.env, capture_output=True, text=True, timeout=5, check=False).stdout
+
+    def test_installed_command(self):
+        self.assertIn("its commands are installed",
+                      self.check('[default_session]\ncommand = "tuigreet --time --cmd \'installed -x\'"'))
+
+    def test_missing_command(self):
+        self.assertIn("not installed: missing",
+                      self.check('[default_session]\ncommand = "tuigreet --cmd missing"'))
+
+
 class SnapshotTest(SysUpdateCase):
     """System snapshots, with every storage command mocked. sudo only runs its arguments."""
 
@@ -1200,6 +1221,21 @@ class SystemSetupTest(SetupCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("etc/app.conf", self.installed())  # the copy in / is left alone
 
+    def test_login_command_is_installed_before_the_greeter_config(self):
+        self.write("etc/greetd/config.toml", "greeter\n")
+        self.commit()
+        result = self.setup(answer="y")   # the command isn't in the repo: the login screen would fail
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("hyprland-login isn't installed", result.stdout)
+        self.assertNotIn("etc/greetd/config.toml", self.installed())
+        self.write("usr/local/bin/hyprland-login", "#!/bin/sh\n").chmod(0o755)
+        self.commit()
+        result = self.setup(answer="y")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        command, config = (result.stdout.index(f"installed {self.root}/{name}")
+                           for name in ("usr/local/bin/hyprland-login", "etc/greetd/config.toml"))
+        self.assertLess(command, config)
+
     def test_names_with_spaces_and_newlines(self):
         self.write("etc/two words/a\nb.conf", "odd\n")
         self.commit()
@@ -1491,3 +1527,114 @@ class ShellTest(IsolatedTest):
             for folder in shared:
                 with self.subTest(file=name, folder=folder):
                     self.assertIn(folder, text)
+
+
+class UwsmTest(IsolatedTest):
+    """the session has to start and end both under uwsm and as plain Hyprland"""
+
+    def setUp(self):
+        super().setUp()
+        self.commands = self.tmp / "bin"
+        self.commands.mkdir()
+        self.calls = self.tmp / "calls"
+        self.env["PATH"] = str(self.commands)
+        for name in ("grep", "id", "sh", "env", "bash"):
+            (self.commands / name).symlink_to(shutil.which(name))
+        for name in ("hyprctl", "systemctl", "systemd-cat", "start-hyprland"):
+            self.command(name)
+        self.command("pgrep", 1)
+
+    def command(self, name, status=0, output=""):
+        path = self.commands / name
+        path.write_text(f"#!{shutil.which('sh')}\necho \"{name} $*\" >> '{self.calls}'\n"
+                        f"echo '{output}'\nexit {status}\n", encoding="utf-8")
+        path.chmod(0o700)
+
+    def run_script(self, path, *args):
+        self.calls.unlink(missing_ok=True)
+        result = subprocess.run([path, *args], env=self.env, capture_output=True, text=True,
+                                timeout=10, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def login(self):
+        return self.run_script(check.ROOT / "system/usr/local/bin/hyprland-login")
+
+    def test_login_uses_uwsm_and_clears_a_stale_session_target(self):
+        self.command("uwsm")
+        calls = self.login()
+        self.assertIn("systemctl --user stop graphical-session.target graphical-session-pre.target", calls)
+        self.assertEqual(calls[-1], "uwsm start -e -D Hyprland hyprland.desktop")
+        self.command("pgrep")   # a Hyprland is running: leave its targets alone
+        self.assertFalse([call for call in self.login() if call.startswith("systemctl")])
+
+    def test_login_falls_back_to_plain_hyprland(self):
+        self.assertEqual(self.login()[-1], "start-hyprland ")
+        self.command("uwsm", 1)
+        self.assertEqual(self.login()[-1], "start-hyprland ")
+
+    def test_greeter_command_is_installed_before_its_config(self):
+        config = check.tomllib.loads((check.ROOT / check.GREETD).read_text(encoding="utf-8"))
+        command = config["default_session"]["command"].split("--cmd ")[1]
+        self.assertTrue(os.access(check.ROOT / f"system{command}", os.X_OK))
+        setup = (check.ROOT / "scripts/system-setup.sh").read_text(encoding="utf-8")
+        self.assertIn(f'test -x "$dest_root{command}"', setup)
+
+    def log_out(self):
+        local_bin = Path(self.env["HOME"]) / ".local/bin"
+        local_bin.mkdir(parents=True, exist_ok=True)
+        for name in ("eww-ok", "session"):
+            (local_bin / name).write_text("#!/bin/sh\n", encoding="utf-8")
+            (local_bin / name).chmod(0o700)
+        self.command("eww", output="logout")   # already confirmed
+        return self.run_script(BIN / "power-menu", "logout")
+
+    def test_power_menu_log_out(self):
+        compositor_exit = "hyprctl dispatch hl.dsp.exit()"
+        self.assertIn(compositor_exit, self.log_out())
+        self.command("uwsm", 1)   # installed, but this is a plain session
+        self.assertIn(compositor_exit, self.log_out())
+        self.command("uwsm")
+        calls = self.log_out()
+        self.assertEqual(calls[-1], "uwsm stop")
+        self.assertNotIn(compositor_exit, calls)
+
+    def test_plain_session_variables_match_environment_d(self):
+        lua = (check.ROOT / check.LUA).read_text(encoding="utf-8")
+        plain = dict(re.findall(r'^    hl\.env\("(\w+)", "([^"]*)"\)', lua, re.MULTILINE))
+        conf = (check.ROOT / "environment/.config/environment.d/10-session.conf").read_text(encoding="utf-8")
+        session = dict(re.findall(r"^(\w+)=(.*)$", conf, re.MULTILINE))
+        for name in ("PATH", "PNPM_HOME", "SSH_AUTH_SOCK"):   # set from other variables
+            del session[name]
+        self.assertEqual(plain, session)
+
+    @unittest.skipUnless(shutil.which("lua"), "lua is unavailable")
+    def test_hyprland_lua_in_both_sessions(self):
+        driver = self.tmp / "driver.lua"
+        driver.write_text('''
+local names, any = {}, nil
+any = setmetatable({}, {__index = function() return any end, __call = function() return any end})
+hl = setmetatable({
+    env = function(name) names[#names + 1] = name end,
+    on = function(_, start) start() end,
+    exec_cmd = function(command) if command:find("swaync.service", 1, true) then print(command) end end,
+}, {__index = function() return any end})
+dofile(arg[1])
+print("env: " .. table.concat(names, " "))
+''', encoding="utf-8")
+
+        def run(**env):
+            return subprocess.run([shutil.which("lua"), driver, check.ROOT / check.LUA], text=True,
+                                  env={**self.env, **env}, capture_output=True, timeout=10, check=True).stdout
+
+        plain, managed = run(), run(MANAGERPID="1")
+        self.assertIn("dbus-update-activation-environment --systemd --all &&", plain)
+        self.assertNotIn("uwsm", plain)
+        self.assertIn("GTK_THEME", plain)
+        self.assertIn("uwsm finalize", managed)
+        self.assertNotIn("--all", managed)   # would leak NOTIFY_SOCKET and MANAGERPID to every service
+        self.assertNotIn("GTK_THEME", managed)
+        for output in (plain, managed):
+            self.assertIn(" PATH", output)
+            command = output.rsplit("env: ", 1)[0]
+            subprocess.run([shutil.which("bash"), "-n"], input=command, text=True, check=True)

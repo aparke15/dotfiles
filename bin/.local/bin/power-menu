@@ -19,6 +19,15 @@ SESSION="$HOME/.local/bin/session"
 save_session() { "$SESSION" save "$@" >/dev/null 2>&1 || true; }
 reopen_on() { [[ "$("$SESSION" pref 2>/dev/null)" != off ]]; }
 
+# under uwsm, stop the session's units in order; a compositor exit would cut them off
+log_out() {
+  if command -v uwsm >/dev/null && uwsm check is-active compositor-only >/dev/null 2>&1; then
+    uwsm stop
+  else
+    hyprctl dispatch 'hl.dsp.exit()'
+  fi
+}
+
 ensure_daemon() { "$HOME/.local/bin/eww-ok" || exit 1; }   # restarts eww if it's wedged
 
 is_open() { grep -q "^$WIN" < <(eww active-windows 2>/dev/null); }
@@ -53,7 +62,7 @@ case "${1:-toggle}" in
   suspend)  close_menu; systemctl suspend ;;
   logout)   confirmed logout   && { close_menu
                                      if reopen_on; then save_session --restore-next; else save_session; fi
-                                     hyprctl dispatch 'hl.dsp.exit()'; } ;;
+                                     log_out; } ;;
   reboot)   confirmed reboot   && { close_menu
                                      if reopen_on; then save_session --restore-next; else save_session; fi
                                      systemctl reboot; } ;;

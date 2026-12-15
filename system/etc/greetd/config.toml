@@ -1,8 +1,9 @@
-# greetd login screen: tuigreet, remembers the user, starts Hyprland
+# greetd login screen: tuigreet, remembers the user, starts Hyprland under uwsm (plain Hyprland if
+# uwsm is missing: see /usr/local/bin/hyprland-login). F3 lists the sessions, plain Hyprland too.
 # (installed by scripts/system-setup.sh)
 [terminal]
 vt = 1
 
 [default_session]
-command = "/usr/bin/tuigreet --time --remember --cmd start-hyprland"
+command = "/usr/bin/tuigreet --time --remember --cmd /usr/local/bin/hyprland-login"
 user = "greeter"

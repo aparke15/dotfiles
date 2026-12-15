@@ -1,0 +1,17 @@
+#!/bin/sh
+# what the greeter starts (/etc/greetd/config.toml): Hyprland under uwsm, or plain Hyprland when
+# uwsm is missing or can't start it. (installed by scripts/system-setup.sh)
+
+# -n: a dry run. catches a missing session file, and a Python update that broke uwsm
+if command -v uwsm >/dev/null 2>&1 && uwsm start -n -e -D Hyprland hyprland.desktop >/dev/null 2>&1; then
+  # the user manager outlives a logout when lingering is on, so a Hyprland that crashed can leave
+  # this target active, and uwsm refuses to start while it is
+  if ! pgrep -xu "$(id -u)" Hyprland >/dev/null; then
+    systemctl --user stop graphical-session.target graphical-session-pre.target 2>/dev/null
+  fi
+  # same command as /usr/share/wayland-sessions/hyprland-uwsm.desktop
+  exec uwsm start -e -D Hyprland hyprland.desktop
+fi
+
+echo "hyprland-login: uwsm can't start the session, starting plain Hyprland" | systemd-cat -t hyprland-login -p warning
+exec start-hyprland

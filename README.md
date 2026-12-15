@@ -35,7 +35,7 @@ sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
 ```
 
-Log in through greetd (tuigreet), which starts Hyprland.
+Log in through greetd (tuigreet), which starts Hyprland under `uwsm` ([how](#how-the-desktop-fits-together)).
 
 Every script is safe to re-run:
 
@@ -107,7 +107,7 @@ replace a hook you already have. `git commit --no-verify` skips it once; delete
 | `lazygit` | `~/.config/lazygit/config.yml` | terminal git UI with `delta --dark --paging=never` diff renderer and Gruvbox borders |
 | `btop` | `~/.config/btop/btop.conf` | resource monitor with `gruvbox_dark_v2` theme and transparent background |
 | `fonts` | `~/.config/fontconfig/fonts.conf` | JetBrains Mono Nerd Font (mono), Inter (sans), Noto Serif, with emoji/CJK fallbacks |
-| `environment` | `~/.config/environment.d/10-session.conf` | Wayland/theme env vars and `SSH_AUTH_SOCK` for systemd user services (Hyprland sets its own copies with `hl.env`) |
+| `environment` | `~/.config/environment.d/10-session.conf`, `~/.config/uwsm/env`, a `wayland-wm@.service` drop-in | Wayland/theme env vars, `PATH` and `SSH_AUTH_SOCK` for systemd user services and Hyprland under uwsm (`hyprland.lua` has a copy for a plain login) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
 | `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector`, `/etc/pacman.d/hooks`, `/usr/local/bin` | copied, not stowed: [System config](#system-config-system) |
@@ -412,8 +412,23 @@ stops answering instead of hanging. When adding widgets: every `:onclick` / `:on
 our scripts must end in `&` (or `(a; b) &`). eww waits for the command, and the scripts call back
 into eww, so a foreground command can deadlock the daemon. That's how the power menu once got stuck.
 
-**PATH**: greetd starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds `~/.local/bin`
-itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.
+**Session**: the greeter runs `/usr/local/bin/hyprland-login`, which starts Hyprland as a systemd user
+service through [uwsm](https://github.com/Vladimir-csp/uwsm). If uwsm is missing or can't start it,
+you get plain Hyprland instead. `F3` on the login screen also offers plain **Hyprland**.
+
+- **Variables** live in `environment.d/10-session.conf`. `~/.config/uwsm/env` applies it again at
+  login, because uwsm prefers the login shell's `PATH`. `hyprland.lua` sets its own copies only for a
+  plain login, and a test keeps the two equal.
+- **`hyprland.lua` must run `uwsm finalize`** at start. Hyprland doesn't export `WAYLAND_DISPLAY`
+  itself when systemd started it, and without that uwsm ends the session after 30 seconds. A
+  `hyprland.lua` that doesn't load has the same effect: use the plain login to fix it.
+- **Log out** with the power menu or `uwsm stop`, not by exiting Hyprland.
+- uwsm also starts the apps in `/etc/xdg/autostart`, which a plain login doesn't: here that's the
+  Bluetooth tray applet and a location agent. To turn one off, copy its file to
+  `~/.config/autostart/` and add `Hidden=true`.
+
+**PATH**: a plain login starts Hyprland without your shell's `PATH`, so `hyprland.lua` adds
+`~/.local/bin` itself. Everything Hyprland launches (binds, waybar actions) can call the scripts by name.
 
 **Wallpaper**: `~/Pictures/wallpapers/current.jpg` on every monitor (`hyprpaper.conf`, also the
 lock screen background). Replace the file, then press `SUPER + SHIFT + B`.
@@ -595,7 +610,8 @@ format: one update left the session on a default config. It walks through:
 4. **Verify before reboot**:
    - `hyprland.lua` is checked with the **new** Hyprland (`Hyprland --verify-config`).
    - `hypridle.conf` and `hyprpaper.conf` are checked with the installed daemons.
-   - `/etc/greetd/config.toml` is checked for valid TOML syntax.
+   - `/etc/greetd/config.toml` must parse, and the commands it starts must be installed. A dry run
+     checks that uwsm can start Hyprland.
    - Every installed kernel has a matching `/boot/vmlinuz-*` and a newer initramfs.
    - Hyprspace is rebuilt if Hyprland's ABI changed, using ccache when installed.
    - You're warned if grub was updated (Arch doesn't reinstall it), and about `.pacnew` files.
@@ -696,7 +712,7 @@ those for tracked files, but never copies untracked ones. `--dry-run` only shows
 sudo. Deleting a file from `system/` doesn't remove its copy in `/`.
 
 - **Login screen** (`greetd/config.toml`): tuigreet on VT 1. It remembers the last user and
-  launches `start-hyprland`.
+  launches `hyprland-login` (in `/usr/local/bin`): [Session](#how-the-desktop-fits-together).
 - **TLP** (`tlp.d/10-battery-care.conf`): power saving, and both batteries charge only between
   75% and 80% to slow wear. For a full charge before a trip, use **Charge to 100%** in the
   battery popup, or run `sudo tlp fullcharge BAT0 && sudo tlp fullcharge BAT1`. Plain

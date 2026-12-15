@@ -43,7 +43,8 @@ fi
 
 # work from a copy, so an edit made while the prompt is open can't get installed
 files=() modes=()
-git ls-files -z -- system > "$tmp/list"
+# commands in usr/ come before the configs that use them
+{ git ls-files -z -- system/usr; git ls-files -z -- system ':!system/usr'; } > "$tmp/list"
 while IFS= read -r -d '' f; do
   if [[ ! -f "$f" || -L "$f" ]]; then
     echo "skipping $f: not a regular file in this checkout" >&2
@@ -106,7 +107,7 @@ if ((dry_run)); then
   exit 0
 fi
 
-sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold rsync
+sudo pacman -S --needed tlp zram-generator pacman-contrib fwupd earlyoom reflector ccache mold rsync uwsm
 
 # the packages come first, so this compares against their stock configs
 preview
@@ -128,6 +129,12 @@ fi
 # unchanged files are copied too, which resets their owner.
 for i in "${!files[@]}"; do
   f="$tmp/${files[i]}" dest="$dest_root/${files[i]#system/}"
+  # never point the login screen at a command that isn't there
+  if [[ "$dest" == "$dest_root/etc/greetd/config.toml" ]] &&
+    ! sudo test -x "$dest_root/usr/local/bin/hyprland-login"; then
+    echo "kept $dest: $dest_root/usr/local/bin/hyprland-login isn't installed" >&2
+    continue
+  fi
   if sudo test -f "$dest" && ! sudo test -L "$dest" && ! sudo test -e "$dest.orig" && ! sudo cmp -s "$f" "$dest"; then
     sudo cp -a "$dest" "$dest.orig"
     echo "backed up $dest to $dest.orig"

@@ -28,6 +28,9 @@ packages=(
   apps
 )
 
+# a real folder, not a link into the repo: `systemctl --user enable` writes its links there
+mkdir -p "$HOME/.config/systemd/user"
+
 # plain stow leaves existing links alone. (not stow -R: that unlinks and relinks everything,
 # and Hyprland's auto-reload can catch ~/.config/hypr missing and fall back to a default config.)
 # if stow reports a conflict, a real file is in the way of a link: move it aside and re-run.

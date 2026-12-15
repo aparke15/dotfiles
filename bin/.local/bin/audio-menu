@@ -23,6 +23,7 @@ import time
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 CACHE = os.path.join(RUNTIME, "audio-menu.json")
 PIDFILE = os.path.join(RUNTIME, "audio-menu.pid")
+VOLUME_CTL = os.path.expanduser("~/.local/bin/volume-ctl")
 
 
 def pactl_json(*args):
@@ -202,8 +203,7 @@ def main():
     elif cmd in ("out", "in") and args:
         pick(cmd, args[0])
     elif cmd == "mute" and args:
-        pactl("set-sink-mute" if args[0] == "out" else "set-source-mute",
-              "@DEFAULT_SINK@" if args[0] == "out" else "@DEFAULT_SOURCE@", "toggle")
+        subprocess.run([VOLUME_CTL, "mute" if args[0] == "out" else "mic-mute"], capture_output=True)
         refresh()
     elif cmd == "app-mute" and args:
         pactl("set-sink-input-mute", args[0], "toggle")

@@ -160,6 +160,7 @@ Scripts in `bin/.local/bin/`:
 | `quick-menu` | quick settings panel | panel state and toggles (wifi, do not disturb, keep awake, night light, mic, power saver); reuses the other menus' data |
 | `battery-menu` | battery popup | both batteries (charge, health, cycles), charge limit, TLP power profile |
 | `audio-menu` | volume popup | outputs/inputs, default device switching, per-app volume; follows PipeWire live while open |
+| `volume-ctl` | volume and mute keys, waybar volume module, `audio-menu` | changes volume or mute and shows it in a notification that updates in place; volume up also unmutes |
 | `wifi-menu` | wifi popup | lists networks, joins them (wofi password prompt for new secured ones), on/off, disconnect |
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
@@ -534,7 +535,7 @@ The health check (`sys-update check`, runnable any time) confirms:
 - Hyprspace is loaded.
 - waybar, swaync, hypridle, hyprpaper, kanshi, the portal and clipboard history are running.
 - The running kernel matches the installed modules, and no system or user services have failed.
-- Network and audio work.
+- Network and audio work. A muted output adds a warning; having only the dummy output is a problem.
 - The battery charge limits and zram swap are active.
 - `earlyoom.service` is active. An inactive service adds a warning.
 - No LVM snapshot is 70% full or more. In a terminal, it also offers to remove pre-update snapshots
@@ -764,6 +765,13 @@ reboot
 ```
 
 ## Hardware notes
+
+### Bluetooth
+
+`bootstrap.sh` enables `bluetooth.service`. Without an adapter systemd skips it, which is harmless.
+With one, it starts at boot and powers the adapter on. Many T480 Wi-Fi cards include Bluetooth as a
+USB device: `rfkill list bluetooth` shows `hci0` if there's an adapter, and whether it's blocked.
+Pair devices with `blueman-manager`.
 
 ### Corsair M65 Pro RGB: wheel click (middle click) does nothing
 

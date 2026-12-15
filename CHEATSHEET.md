@@ -56,7 +56,7 @@ Scrolling is traditional (content moves opposite to your fingers).
 | `SUPER + SHIFT + B` | re-apply wallpaper |
 | `SUPER + SHIFT + C` | reload Hyprland config |
 | `SUPER + SHIFT + Escape` | reset widgets (if a menu or overlay gets stuck on screen) |
-| volume / mute / mic / brightness / media keys | work as labelled (volume stops at 100%, brightness at 1%) |
+| volume / mute / mic / brightness / media keys | work as labelled (volume up also unmutes and stops at 100%, brightness stops at 1%) |
 
 ## Power menu
 

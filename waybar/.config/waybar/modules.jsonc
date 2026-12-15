@@ -46,19 +46,20 @@
     "on-click": "gnome-calendar"
   },
 
-  // left: volume popup (eww) | right: mute speakers | middle: mute mic | scroll: volume
+  // left: volume popup (eww) | right: mute speakers | middle: mute mic | scroll: volume (up unmutes)
   "pulseaudio": {
     "format": "{volume}% {icon}",
     "format-muted": "muted 󰖁",
     "format-icons": { "default": ["󰕿", "󰖀", "󰕾"] },
-    "scroll-step": 4,
     "max-volume": 100,
     "tooltip-format": "{desc}\n{volume}% · mic {format_source}\n\nleft: sound menu · right: mute · middle: mute mic",
     "format-source": "{volume}%",
     "format-source-muted": "muted",
     "on-click": "~/.local/bin/bar-popup toggle audio",
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
-    "on-click-middle": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+    "on-click-right": "~/.local/bin/volume-ctl mute",
+    "on-click-middle": "~/.local/bin/volume-ctl mic-mute",
+    "on-scroll-up": "~/.local/bin/volume-ctl up",
+    "on-scroll-down": "~/.local/bin/volume-ctl down"
   },
 
   // left: wifi popup (eww) | right: connection editor

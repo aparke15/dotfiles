@@ -256,6 +256,114 @@ class SysUpdateTest(SysUpdateCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("sudo DIFFPROG='nvim -d' pacdiff", result.stdout)
 
+    def check_audio(self, sink, volume="Volume: 0.90", status=0):
+        self.mock_command("wpctl", f"""
+[[ "$2" == @DEFAULT_AUDIO_SINK@ ]] || exit 9
+case "$1" in
+    inspect) echo '  * node.name = "{sink}"'; exit {status} ;;
+    get-volume) echo '{volume}' ;;
+esac
+""")
+        return self.verify("check_audio", "", 0)
+
+    def test_audio_output_available(self):
+        result = self.check_audio("alsa_output.fixture")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("audio output available", result.stdout)
+
+    def test_muted_audio_output_only_warns(self):
+        result = self.check_audio("alsa_output.fixture", "Volume: 0.90 [MUTED]")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("muted", result.stdout)
+        self.assertNotIn("audio output available", result.stdout)
+
+    def test_dummy_or_missing_audio_output_fails(self):
+        for sink, status, message in (("auto_null", 0, "dummy sink"), ("", 1, "no default audio output")):
+            with self.subTest(sink=sink):
+                result = self.check_audio(sink, status=status)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout)
+
+
+class VolumeCtlTest(SysUpdateCase):
+    """volume-ctl against a fake wpctl that keeps "<percent> <muted>" per device in a file."""
+
+    def setUp(self):
+        super().setUp()
+        self.notified = self.tmp / "notified"
+        self.env.update(STATE=str(self.tmp), NOTIFIED=str(self.notified))
+        self.mock_command("wpctl", r"""
+cmd=$1; shift
+limit=999
+[[ "$1" == -l ]] && { limit=100; shift 2; }
+file="$STATE/$1"
+[[ -f "$file" ]] || exit 1
+read -r vol muted < "$file"
+case "$cmd" in
+    get-volume)
+        printf 'Volume: %d.%02d' $((vol / 100)) $((vol % 100))
+        ((muted)) && printf ' [MUTED]'
+        echo; exit 0 ;;
+    set-mute) [[ "$2" == toggle ]] && muted=$((1 - muted)) || muted=$2 ;;
+    set-volume)
+        [[ "$2" == *+ ]] && vol=$((vol + ${2%\%+})) || vol=$((vol - ${2%\%-}))
+        ((vol > limit)) && vol=$limit
+        ((vol < 0)) && vol=0 ;;
+esac
+echo "$vol $muted" > "$file"
+""")
+        self.mock_command("notify-send", 'printf \'%s\\n\' "$*" > "$NOTIFIED"\n')
+
+    def volume_ctl(self, command, before, device="SINK"):
+        state = self.tmp / f"@DEFAULT_AUDIO_{device}@"
+        state.write_text(before + "\n", encoding="utf-8")
+        result = subprocess.run([self.bash, "--noprofile", "--norc", BIN / "volume-ctl", command],
+                                env=self.env, capture_output=True, text=True, timeout=5, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        notification = self.notified.read_text(encoding="utf-8")
+        self.assertIn("string:x-canonical-private-synchronous:volume", notification)
+        return state.read_text(encoding="utf-8").strip(), notification
+
+    def test_output_changes_and_notification(self):
+        for command, before, after, title, value in (
+            ("up", "40 1", "45 0", "Volume 45%", 45),
+            ("up", "98 0", "100 0", "Volume 100%", 100),
+            ("down", "8 0", "3 0", "Volume 3%", 3),
+            ("down", "50 1", "45 1", "Muted (45%)", 45),
+            ("mute", "90 0", "90 1", "Muted (90%)", 90),
+            ("mute", "90 1", "90 0", "Volume 90%", 90),
+        ):
+            with self.subTest(command=command, before=before):
+                state, notification = self.volume_ctl(command, before)
+                self.assertEqual(state, after)
+                self.assertIn(title, notification)
+                self.assertIn(f"int:value:{value} ", notification)
+
+    def test_microphone_mute(self):
+        for before, after, title in (("100 0", "100 1", "Microphone muted"), ("100 1", "100 0", "Microphone on")):
+            with self.subTest(before=before):
+                state, notification = self.volume_ctl("mic-mute", before, "SOURCE")
+                self.assertEqual(state, after)
+                self.assertIn(title, notification)
+
+    def test_missing_device_is_reported(self):
+        result = subprocess.run([self.bash, "--noprofile", "--norc", BIN / "volume-ctl", "up"],
+                                env=self.env, capture_output=True, text=True, timeout=5, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no audio device", self.notified.read_text(encoding="utf-8"))
+
+    def test_keys_and_bar_use_volume_ctl(self):
+        hypr = (check.ROOT / "hypr/.config/hypr/hyprland.lua").read_text(encoding="utf-8")
+        modules = (check.ROOT / "waybar/.config/waybar/modules.jsonc").read_text(encoding="utf-8")
+        bar = json.loads(check.strip_jsonc(modules))["pulseaudio"]
+        for key, event, command in (
+            ("XF86AudioRaiseVolume", "on-scroll-up", "up"), ("XF86AudioLowerVolume", "on-scroll-down", "down"),
+            ("XF86AudioMute", "on-click-right", "mute"), ("XF86AudioMicMute", "on-click-middle", "mic-mute"),
+        ):
+            with self.subTest(command=command):
+                self.assertRegex(hypr, rf'"{key}", +exec\("~/.local/bin/volume-ctl {command}"\)')
+                self.assertEqual(bar[event], f"~/.local/bin/volume-ctl {command}")
+
 
 class SnapshotTest(SysUpdateCase):
     """System snapshots, with every storage command mocked. sudo only runs its arguments."""

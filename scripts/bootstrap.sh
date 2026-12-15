@@ -33,8 +33,9 @@ pkgs=(
   hyprland hyprpaper hyprlock hypridle hyprsunset waybar wofi swaync hyprshot
   wl-clipboard cliphist xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
   polkit-gnome pipewire pipewire-pulse wireplumber pavucontrol   # pipewire-pulse: waybar volume + pactl
+  alsa-utils   # alsamixer, speaker-test: for debugging sound below PipeWire
   networkmanager nm-connection-editor
-  bluez bluez-utils blueman
+  bluez bluez-utils blueman upower
   brightnessctl playerctl kitty kanshi jq
   xorg-xwayland
 
@@ -71,6 +72,10 @@ fi
 sudo pacman -S --needed "${pkgs[@]}"
 
 sudo systemctl enable --now NetworkManager
+
+# the unit only runs if /sys/class/bluetooth exists. without an adapter systemd skips it, which
+# isn't a failure, and it starts by itself once there is one
+sudo systemctl enable --now bluetooth.service
 
 # retire the standalone firewall unit enabled by older bootstrap runs
 if systemctl is-enabled --quiet nftables.service || systemctl is-active --quiet nftables.service; then

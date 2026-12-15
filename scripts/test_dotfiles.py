@@ -2,10 +2,14 @@
 
 import json
 import os
+import pty
+import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -544,3 +548,352 @@ class BootBackupTest(IsolatedTest):
         self.assertIn("\nWhen = PreTransaction\n", text)
         self.assertNotIn("\nAbortOnFail", text)
         self.assertTrue(os.access(check.ROOT / "system/usr/local/bin/boot-backup", os.X_OK))
+
+
+class SetupCase(IsolatedTest):
+    """A copy of one setup script in its own repo. Commands that change the system are mocked."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        self.commands = self.tmp / "bin"
+        self.commands.mkdir()
+        self.calls = self.tmp / "calls"
+        self.calls.touch()
+        (self.tmp / "tmp").mkdir()
+        self.env.update(
+            PATH=f"{self.commands}:{os.environ['PATH']}", CALLS=str(self.calls), TMPDIR=str(self.tmp / "tmp"),
+            GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+            GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
+        )
+
+    def mock_command(self, name, body=""):
+        path = self.commands / name
+        path.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/} $*" >> "$CALLS"\n' + body, encoding="utf-8")
+        path.chmod(0o700)
+
+    def copy_script(self, name):
+        shutil.copy(check.ROOT / "scripts" / name, self.repo / "scripts" / name)
+        return self.repo / "scripts" / name
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-c", "init.defaultBranch=main", *args], cwd=cwd or self.repo, env=self.env,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, cwd=None):
+        self.git("add", "-A", cwd=cwd)
+        self.git("commit", "-qm", "fixture", cwd=cwd)
+        return self.git("rev-parse", "HEAD", cwd=cwd)
+
+    def called(self):
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def run_script(self, name, *args, answer=None):
+        """Run with a terminal on stdin if there is an answer to type, and without one otherwise."""
+        command = [self.repo / "scripts" / name, *args]
+        options = dict(env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       errors="replace", timeout=20, check=False)
+        if answer is None:
+            return subprocess.run(command, stdin=subprocess.DEVNULL, **options)
+        terminal, stdin = pty.openpty()
+        try:
+            os.write(terminal, f"{answer}\n".encode())
+            return subprocess.run(command, stdin=stdin, **options)
+        finally:
+            os.close(terminal)
+            os.close(stdin)
+
+
+class SystemSetupTest(SetupCase):
+    def setUp(self):
+        super().setUp()
+        self.copy_script("system-setup.sh")
+        self.root = self.tmp / "root"
+        self.root.mkdir()
+        self.env["SYSTEM_SETUP_ROOT"] = str(self.root)
+        self.mock_command("sudo", 'exec "$@"\n')
+        for name in ("pacman", "systemctl", "tlp", "sysctl", "paccache", "swapon"):
+            self.mock_command(name)
+        self.write("etc/app.conf", "new\n")
+        self.write("usr/local/bin/tool", "#!/bin/sh\n").chmod(0o755)
+        self.git("init", "-q")
+        self.commit()
+
+    def write(self, name, text, base=None):
+        path = (base or self.repo / "system") / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o644)
+        return path
+
+    def setup(self, *args, **kwargs):
+        return self.run_script("system-setup.sh", *args, **kwargs)
+
+    def installed(self):
+        return {str(path.relative_to(self.root)): path.read_text(encoding="utf-8")
+                for path in self.root.rglob("*") if path.is_file()}
+
+    def assert_nothing_copied(self, result, code=1):
+        self.assertEqual(result.returncode, code, result.stdout)
+        self.assertEqual(self.installed(), {})
+        self.assertFalse([call for call in self.called() if call.startswith(("install", "sudo install", "systemctl"))])
+
+    def test_installs_after_one_confirmation_and_stays_quiet_when_nothing_differs(self):
+        result = self.setup(answer="y")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.count("[y/N]"), 1)
+        self.assertIn("\n+new\n", result.stdout)
+        self.assertEqual(self.installed(), {"etc/app.conf": "new\n", "usr/local/bin/tool": "#!/bin/sh\n"})
+        self.assertEqual(stat.S_IMODE((self.root / "etc/app.conf").stat().st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE((self.root / "usr/local/bin/tool").stat().st_mode), 0o755)
+        after = [call for call in self.called() if call.startswith(("systemctl", "tlp", "sysctl", "paccache"))]
+        self.assertEqual(after, [
+            "systemctl mask systemd-rfkill.service systemd-rfkill.socket", "systemctl enable --now tlp.service",
+            "tlp start", "systemctl daemon-reload", "systemctl start systemd-zram-setup@zram0.service",
+            "sysctl -q --system", "systemctl enable --now earlyoom.service reflector.timer",
+            "systemctl enable --now paccache.timer", "paccache -rq"])
+
+        again = self.setup()  # no terminal: there's nothing to ask
+        self.assertEqual(again.returncode, 0, again.stdout)
+        self.assertNotIn("[y/N]", again.stdout)
+        self.assertNotIn("installed ", again.stdout)
+        self.assertEqual(list((self.tmp / "tmp").iterdir()), [])
+
+    def test_no_terminal_or_no_confirmation_copies_nothing(self):
+        self.assert_nothing_copied(self.setup())
+        for answer in ("", "n", "what"):
+            with self.subTest(answer=answer):
+                self.assert_nothing_copied(self.setup(answer=answer))
+
+    def test_shows_the_diff_and_keeps_the_first_different_file(self):
+        self.write("etc/app.conf", "stock\n", self.root)
+        result = self.setup(answer="y")
+        self.assertIn("\n-stock\n+new\n", result.stdout)
+        self.write("etc/app.conf", "edited\n", self.root)
+        self.assertEqual(self.setup(answer="yes").returncode, 0)
+        self.assertEqual(self.installed()["etc/app.conf"], "new\n")
+        self.assertEqual(self.installed()["etc/app.conf.orig"], "stock\n")
+
+    def test_replaces_symlinks_without_touching_their_target(self):
+        target = self.write("target", "new\n", self.tmp)
+        (self.root / "etc").mkdir()
+        (self.root / "etc/app.conf").symlink_to(target)
+        result = self.setup(answer="y")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("replace symlink", result.stdout)
+        self.assertFalse((self.root / "etc/app.conf").is_symlink())
+        self.assertFalse((self.root / "etc/app.conf.orig").exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), "new\n")
+
+    def test_mode_change_is_shown_and_confirmed(self):
+        self.setup(answer="y")
+        (self.root / "usr/local/bin/tool").chmod(0o600)
+        result = self.setup(answer="y")
+        self.assertIn("600 -> 755", result.stdout)
+        self.assertEqual(stat.S_IMODE((self.root / "usr/local/bin/tool").stat().st_mode), 0o755)
+
+    def test_untracked_files_are_refused_and_never_installed(self):
+        self.write("etc/sudoers.d/x y", "bad\n")
+        self.git("config", "status.showUntrackedFiles", "no")
+        result = self.setup(answer="y")
+        self.assert_nothing_copied(result)
+        self.assertIn("sudoers.d/x y", result.stdout)
+        self.assertEqual(self.called(), [])
+        forced = self.setup("--force", answer="y")
+        self.assertEqual(forced.returncode, 0, forced.stdout)
+        self.assertEqual(set(self.installed()), {"etc/app.conf", "usr/local/bin/tool"})
+
+    def test_ignored_files_are_never_installed(self):
+        (self.repo / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
+        self.commit()
+        self.write("etc/app.conf.tmp", "bad\n")
+        self.assertEqual(self.setup(answer="y").returncode, 0)
+        self.assertNotIn("etc/app.conf.tmp", self.installed())
+
+    def test_modified_and_staged_files_need_force(self):
+        self.write("etc/app.conf", "edited\n")
+        self.write("etc/staged.conf", "staged\n")
+        self.git("add", "system/etc/staged.conf")
+        self.assert_nothing_copied(self.setup(answer="y"))
+        self.assertEqual(self.setup("--force", answer="y").returncode, 0)
+        self.assertEqual(self.installed()["etc/app.conf"], "edited\n")
+        self.assertEqual(self.installed()["etc/staged.conf"], "staged\n")
+
+    def test_removed_files(self):
+        self.setup(answer="y")
+        (self.repo / "system/etc/app.conf").unlink()
+        self.assertEqual(self.setup(answer="y").returncode, 1)
+        forced = self.setup("--force")
+        self.assertEqual(forced.returncode, 0, forced.stdout)
+        self.assertIn("skipping system/etc/app.conf", forced.stdout)
+        self.commit()
+        result = self.setup()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("etc/app.conf", self.installed())  # the copy in / is left alone
+
+    def test_names_with_spaces_and_newlines(self):
+        self.write("etc/two words/a\nb.conf", "odd\n")
+        self.commit()
+        result = self.setup(answer="y")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.installed()["etc/two words/a\nb.conf"], "odd\n")
+
+    def test_escape_sequences_cannot_hide_part_of_a_diff(self):
+        self.write("etc/app.conf", "evil\r\x1b[2Kharmless\n")
+        self.commit()
+        result = self.setup("--dry-run")
+        self.assertIn("evil??[2Kharmless", result.stdout)
+
+    def test_edit_during_the_prompt_is_not_installed(self):
+        source = self.repo / "system/etc/app.conf"
+        # pacman runs after the files are read and before the prompt
+        self.mock_command("pacman", f"echo late > '{source}'\n")
+        self.assertEqual(self.setup(answer="y").returncode, 0)
+        self.assertEqual(self.installed()["etc/app.conf"], "new\n")
+
+    def test_dry_run_only_shows_diffs(self):
+        self.write("etc/app.conf", "edited\n")
+        result = self.setup("--dry-run")
+        self.assert_nothing_copied(result, code=0)
+        self.assertIn("+edited", result.stdout)
+        self.assertIn("uncommitted", result.stdout)
+        self.assertIn("2 of 2 files would change", result.stdout)
+        self.assertEqual(self.called(), [])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_dry_run_names_files_it_cannot_read(self):
+        self.write("etc/app.conf", "secret\n", self.root).chmod(0)
+        hidden = self.root / "usr/local"
+        hidden.mkdir(parents=True)
+        hidden.chmod(0)
+        self.addCleanup(hidden.chmod, 0o700)
+        result = self.setup("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        listed = result.stdout.partition("couldn't read without root")[2]
+        self.assertIn(f"{self.root}/etc/app.conf\n", listed)
+        self.assertIn(f"{self.root}/usr/local/bin/tool\n", listed)
+        self.assertIn("0 of 2 files would change", result.stdout)
+
+    def test_unknown_option(self):
+        self.assert_nothing_copied(self.setup("--dry-rn", answer="y"), code=2)
+
+
+class BootstrapTest(SetupCase):
+    def setUp(self):
+        super().setUp()
+        script = self.copy_script("bootstrap.sh")
+        for name in ("stow.sh", "system-setup.sh"):
+            (script.parent / name).symlink_to(self.commands / name)
+            self.mock_command(name)
+        (self.repo / "ssh").mkdir()
+        (self.repo / "ssh/config.example").touch()
+        # only the mocks and these, so the real paru can't be found
+        for name in ("bash", "sh", "cat", "chmod", "dirname", "env", "install", "mkdir", "mktemp", "rm", "touch"):
+            (self.commands / name).symlink_to(shutil.which(name))
+        self.env["PATH"] = str(self.commands)
+        for name in ("sudo", "systemctl", "mise"):
+            self.mock_command(name)
+        self.mock_command("pacman", "exit 1\n")  # no AUR package is installed yet
+        self.mock_command("git", '[ "$1" = clone ] || exit 0\nmkdir "$3"\n'
+                                 "printf 'pkgname=paru-bin\\033[2K\\n' > \"$3/PKGBUILD\"\n"
+                                 'echo "post_install() { :; }" > "$3/paru.install"\n')
+        self.mock_command("makepkg", f"cat '{self.commands}/mise' > '{self.commands}/paru'\n"
+                                     f"chmod 700 '{self.commands}/paru'\n")
+
+    def test_shows_the_pkgbuild_and_leaves_aur_review_on(self):
+        result = self.run_script("bootstrap.sh", answer="y")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertLess(result.stdout.index("pkgname=paru-bin^[[2K"), result.stdout.index("[y/N]"))
+        self.assertIn("post_install()", result.stdout)
+        self.assertIn("makepkg -si", self.called())
+        self.assertIn("paru -S brave-bin visual-studio-code-bin eww", self.called())
+        self.assertIn("system-setup.sh ", self.called())
+
+    def test_paru_is_not_built_without_a_yes(self):
+        for answer in (None, "", "n"):
+            with self.subTest(answer=answer):
+                result = self.run_script("bootstrap.sh", answer=answer)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn("makepkg -si", self.called())
+                self.assertEqual(list((self.tmp / "tmp").iterdir()), [])
+
+
+class ThemeSetupTest(SetupCase):
+    GTK = "Gruvbox-Yellow-Dark-Compact-Medium"
+    CURSOR = "phinger-cursors-gruvbox-material"
+
+    def setUp(self):
+        super().setUp()
+        self.script = self.copy_script("theme-setup.sh")
+        self.share = Path(self.env["HOME"]) / ".local/share"
+        for name in ("environment/.config/environment.d/10-session.conf", "hypr/.config/hypr/hyprland.lua"):
+            (self.repo / name).parent.mkdir(parents=True)
+            shutil.copy(check.ROOT / name, self.repo / name)
+        for name in ("gsettings", "sudo", "sassc"):
+            self.mock_command(name)
+
+        gtk = self.tmp / "gtk"
+        (gtk / "themes").mkdir(parents=True)
+        installer = gtk / "themes/install.sh"
+        installer.write_text(f'#!/bin/sh\necho "installer $*" >> "$CALLS"\nmkdir -p "$2/{self.GTK}"\n'
+                             f'touch "$2/{self.GTK}/index.theme"\n', encoding="utf-8")
+        installer.chmod(0o755)
+        icons = self.tmp / "icons"
+        (icons / "Gruvbox-Plus-Dark").mkdir(parents=True)
+        (icons / "Gruvbox-Plus-Dark/index.theme").write_text("pinned", encoding="utf-8")
+        pins = {"GTK_REPO_URL": f"file://{gtk}", "ICONS_REPO_URL": f"file://{icons}"}
+        for key, path in (("GTK_COMMIT", gtk), ("ICONS_COMMIT", icons)):
+            self.git("init", "-q", cwd=path)
+            pins[key] = self.commit(cwd=path)
+        # upstream moves on after the pins
+        installer.write_text('#!/bin/sh\necho unpinned >> "$CALLS"\n', encoding="utf-8")
+        (icons / "Gruvbox-Plus-Dark/index.theme").write_text("unpinned", encoding="utf-8")
+        self.commit(cwd=gtk)
+        self.commit(cwd=icons)
+
+        cursor = self.tmp / self.CURSOR
+        cursor.mkdir()
+        (cursor / "index.theme").touch()
+        self.asset = self.tmp / "cursors.tar.bz2"
+        with tarfile.open(self.asset, "w:bz2") as archive:
+            archive.add(cursor, self.CURSOR)
+        pins["CURSOR_ASSET_URL"] = f"file://{self.asset}"
+        pins["CURSOR_SHA256"] = subprocess.check_output(["sha256sum", self.asset], text=True).split()[0]
+        for key, value in pins.items():
+            self.pin(key, value)
+
+    def pin(self, key, value):
+        text, count = re.subn(rf'^{key}="[^"]*"', f'{key}="{value}"', self.script.read_text(encoding="utf-8"),
+                              flags=re.MULTILINE)
+        self.assertEqual(count, 1, key)
+        self.script.write_text(text, encoding="utf-8")
+
+    def test_installs_the_pinned_versions(self):
+        result = self.run_script("theme-setup.sh")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(self.called()[0].startswith(f"installer --dest {self.share}/themes --name Gruvbox"))
+        self.assertNotIn("unpinned", self.called())
+        self.assertEqual((self.share / "icons/Gruvbox-Plus-Dark/index.theme").read_text(encoding="utf-8"), "pinned")
+        self.assertTrue((self.share / "icons" / self.CURSOR / "index.theme").exists())
+        self.assertEqual(list((self.tmp / "tmp").iterdir()), [])
+
+    def test_wrong_checksum_extracts_nothing(self):
+        with self.asset.open("ab") as asset:
+            asset.write(b"changed")
+        result = self.run_script("theme-setup.sh")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("doesn't match CURSOR_SHA256", result.stdout)
+        self.assertFalse((self.share / "icons" / self.CURSOR).exists())
+
+    def test_branch_name_is_not_a_pin(self):
+        self.pin("GTK_COMMIT", "main")
+        result = self.run_script("theme-setup.sh")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("not a full commit sha", result.stdout)
+        self.assertEqual(self.called(), [])
+
+    def test_real_pins_are_full_hashes(self):
+        text = (check.ROOT / "scripts/theme-setup.sh").read_text(encoding="utf-8")
+        for key, length in (("GTK_COMMIT", 40), ("ICONS_COMMIT", 40), ("CURSOR_SHA256", 64)):
+            self.assertRegex(text, rf'(?m)^{key}="[0-9a-f]{{{length}}}"')

@@ -29,7 +29,7 @@ Clone to `~/dotfiles` (scripts and a few configs assume that path and the user `
 ./scripts/bootstrap.sh       # packages, services, paru, AUR apps, stow, mise runtimes, system-setup
 ./scripts/bootstrap.sh --dev # same, plus optional dev toolchains (rustup, github-cli)
 ./scripts/dev-setup.sh       # optional: terminal dev CLI suite (neovim, lazygit, gh, xh, yq, ...)
-./scripts/theme-setup.sh     # gtk/icon/cursor themes (set CURSOR_ASSET_URL first, see the script)
+./scripts/theme-setup.sh     # gtk/icon/cursor themes, at the versions pinned in the script
 sudo systemctl enable --now greetd   # login screen
 sys-update verify            # builds the Hyprspace plugin for the installed Hyprland
 ```
@@ -40,7 +40,8 @@ Every script is safe to re-run:
 
 - `bootstrap.sh` only does the full `pacman -Syu` on its first run. It leaves a marker in
   `~/.local/state/dotfiles/bootstrapped`, and after that only installs packages that are missing,
-  so updates always go through `sys-update`.
+  so updates always go through `sys-update`. It shows paru's PKGBUILD and asks before building it,
+  and paru then shows the PKGBUILDs of the AUR apps.
 - `stow.sh` leaves existing links alone and removes links to files deleted from the repo.
   It avoids `stow -R` on purpose: that briefly removes `~/.config/hypr`, which Hyprland's
   auto-reload can catch, falling back to a default config.
@@ -61,7 +62,8 @@ Run `./scripts/check.sh` in a Git checkout with Bash, Zsh, and Python 3.11 or ne
 a TTY or CI without a live desktop or network access. It checks shell syntax, compiles Python
 scripts, and parses the greetd, Starship, mise, and Podman TOML, Waybar and SwayNC JSON/JSONC, and
 Fontconfig XML. The `bar-menu`, `sys-update`, `boot-backup`, `session`, `scratch-term`, and
-`dev-session` tests use temporary state and mock desktop, LVM, and package commands. With `tmux`
+`dev-session` tests use temporary state and mock desktop, LVM, and package commands, as do those for
+the bootstrap, theme, and system setup scripts. With `tmux`
 installed, `tmux.conf` and `dev-session` are also tested on a private tmux server.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
@@ -608,9 +610,14 @@ snapshot with it before each update. Don't add `timeshift-autosnap`, which would
 `system/` holds files for `/etc` and `/usr/local` that `system-setup.sh` **copies** into place rather than
 stowing. `/home` is a separate volume, and some of these are read at boot before it's mounted,
 so a symlink into this repo would point at nothing. The copies are also owned by root, so a
-program running as your user can't change them. After editing one, re-run
+program running as your user can't change them. After editing one, commit it and re-run
 `./scripts/system-setup.sh`. The first time it would replace a different file, such as the stock
 config from a package, it keeps that file next to the new one as `*.orig`.
+
+It shows a diff of everything that would change and asks once before copying. Only files tracked
+by git are copied, and it refuses to run while `system/` has uncommitted changes. `--force` allows
+those for tracked files, but never copies untracked ones. `--dry-run` only shows the diffs, without
+sudo. Deleting a file from `system/` doesn't remove its copy in `/`.
 
 - **Login screen** (`greetd/config.toml`): tuigreet on VT 1. It remembers the last user and
   launches `start-hyprland`.

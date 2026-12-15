@@ -85,11 +85,25 @@ fi
 sudo systemctl enable --now ufw.service
 
 
-# install paru if missing
+# install paru if missing. a PKGBUILD runs arbitrary code, and paru isn't here yet to show it.
 if ! command -v paru >/dev/null 2>&1; then
   tmp="$(mktemp -d)"
   git clone https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
-  (cd "$tmp/paru-bin" && makepkg -si --noconfirm)
+  echo "files in paru-bin:"
+  git -C "$tmp/paru-bin" ls-files
+  for f in "$tmp/paru-bin/PKGBUILD" "$tmp/paru-bin"/*.install; do
+    [[ -f "$f" ]] || continue
+    echo "==== ${f##*/}"
+    cat -v "$f"   # -v: escape sequences can't hide lines
+  done
+  reply=
+  read -rp "build and install paru-bin from this? [y/N] " reply || true
+  if [[ "$reply" != [yY] && "$reply" != [yY][eE][sS] ]]; then
+    rm -rf "$tmp"
+    echo "stopped: paru was not installed" >&2
+    exit 1
+  fi
+  (cd "$tmp/paru-bin" && makepkg -si)
   rm -rf "$tmp"
 fi
 
@@ -100,11 +114,11 @@ aur_pkgs=(
 )
 
 # only install AUR packages that are missing: --needed would also upgrade outdated ones,
-# which is an update that skips sys-update's checks
+# which is an update that skips sys-update's checks. no --noconfirm: it skips paru's PKGBUILD review
 missing_aur=()
 for p in "${aur_pkgs[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing_aur+=("$p"); done
 if ((${#missing_aur[@]})); then
-  paru -S --noconfirm "${missing_aur[@]}"
+  paru -S "${missing_aur[@]}"
 fi
 
 # stow user config

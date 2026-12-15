@@ -7,13 +7,19 @@ ICON_THEME_NAME="Gruvbox-Plus-Dark"
 CURSOR_THEME_NAME="phinger-cursors-gruvbox-material"
 CURSOR_SIZE="24"
 
+# -------- pins --------
+# upstream code runs or is copied only at these versions. to update one:
+#   gtk/icons: read `git log -p <old>..<new>` in a clone (for gtk, themes/install.sh and gtkrc.sh
+#              above all), then set the new full commit sha.
+#   cursors:   set the new release asset url and the `sha256sum` of a download you looked at.
+#              the checksum only catches the file changing later. it doesn't vouch for the file.
+# then remove the installed theme's directory and re-run this script.
 GTK_REPO_URL="https://github.com/Fausto-Korpsvart/Gruvbox-GTK-Theme.git"
+GTK_COMMIT="578cd220b5ff6e86b078a6111d26bb20ec8c733f"     # 2025-10-23
 ICONS_REPO_URL="https://github.com/SylEleuth/gruvbox-plus-icon-pack.git"
-
-# set this to a direct download url for the cursor release asset you want.
-# example shape:
-# https://github.com/rehanzo/phinger-cursors-gruvbox-material/releases/download/<tag>/<file>.tar.gz
-CURSOR_ASSET_URL="${CURSOR_ASSET_URL:-}"
+ICONS_COMMIT="6d095f5b6d0c7ca392adf9a8bf1522759dc6cc1e"   # 2026-02-06
+CURSOR_ASSET_URL="https://github.com/rehanzo/phinger-cursors-gruvbox-material/releases/download/3328966123/phinger-cursors-variants.tar.bz2"
+CURSOR_SHA256="a80106637074b69844c1819f864279e79c8b800bb59df9428ea08e7d9f2f8c81"
 
 # where to install
 THEMES_DIR="$HOME/.local/share/themes"
@@ -46,15 +52,30 @@ have_cursor_dir() {
   [[ -d "$ICONS_DIR/$CURSOR_THEME_NAME" ]] && [[ -f "$ICONS_DIR/$CURSOR_THEME_NAME/index.theme" ]]
 }
 
+# check out one commit, named by its full sha (a branch or tag name is refused)
+fetch_commit() {
+  local url="$1" commit="$2" dir="$3"
+  git init -q "$dir"
+  git -C "$dir" fetch -q --depth 1 "$url" "$commit"
+  if [[ "$(git -C "$dir" rev-parse FETCH_HEAD)" != "$commit" ]]; then
+    echo "error: $url: '$commit' is not a full commit sha" >&2
+    exit 1
+  fi
+  git -C "$dir" checkout -q --detach "$commit"
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
 # -------- gtk theme --------
 mkdir -p "$THEMES_DIR" "$ICONS_DIR"
 
 if ! have_theme_dir; then
-  tmp="$(mktemp -d)"
-  git clone --depth 1 "$GTK_REPO_URL" "$tmp/Gruvbox-GTK-Theme"
+  # the theme's installer would otherwise run `sudo pacman -S --noconfirm sassc` itself
+  command -v sassc >/dev/null 2>&1 || sudo pacman -S --needed sassc
+  fetch_commit "$GTK_REPO_URL" "$GTK_COMMIT" "$tmp/Gruvbox-GTK-Theme"
   (
-    cd "$tmp/Gruvbox-GTK-Theme"
-    chmod +x install.sh
+    cd "$tmp/Gruvbox-GTK-Theme/themes"
     ./install.sh \
       --dest "$THEMES_DIR" \
       --name Gruvbox \
@@ -64,35 +85,25 @@ if ! have_theme_dir; then
       --tweaks medium \
       --libadwaita
   )
-  rm -rf "$tmp"
 fi
 
 # -------- icons --------
 if ! have_icon_dir; then
-  tmp="$(mktemp -d)"
-  git clone --depth 1 "$ICONS_REPO_URL" "$tmp/gruvbox-plus-icon-pack"
+  fetch_commit "$ICONS_REPO_URL" "$ICONS_COMMIT" "$tmp/gruvbox-plus-icon-pack"
   cp -R "$tmp/gruvbox-plus-icon-pack"/Gruvbox-Plus* "$ICONS_DIR"/
-  rm -rf "$tmp"
 fi
 
 # -------- cursors --------
 if ! have_cursor_dir; then
-  if [[ -z "$CURSOR_ASSET_URL" ]]; then
-    echo "error: CURSOR_ASSET_URL is not set." >&2
-    echo "set it like:" >&2
-    echo "  CURSOR_ASSET_URL=https://github.com/rehanzo/phinger-cursors-gruvbox-material/releases/download/<tag>/<asset>.tar.gz \\" >&2
-    echo "  ./scripts/theme-setup.sh" >&2
-    exit 2
-  fi
-
-  tmp="$(mktemp -d)"
   file="$tmp/cursors.tar"
   curl -fsSL "$CURSOR_ASSET_URL" -o "$file"
+  if ! echo "$CURSOR_SHA256  $file" | sha256sum --check --quiet -; then
+    echo "error: $CURSOR_ASSET_URL doesn't match CURSOR_SHA256. nothing was extracted." >&2
+    exit 1
+  fi
 
   # GNU tar auto-detects gzip/xz/etc.; extract once
   tar -xf "$file" -C "$ICONS_DIR"
-
-  rm -rf "$tmp"
 
   if ! have_cursor_dir; then
     echo "error: cursor theme did not install correctly. expected:" >&2

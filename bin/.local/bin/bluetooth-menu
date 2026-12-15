@@ -1,0 +1,726 @@
+#!/usr/bin/env python3
+"""Data and actions for the eww bluetooth popup (opened by bar-popup).
+
+  bluetooth-menu refresh        push current state to eww (variable "bluetooth")
+  bluetooth-menu open           follow BlueZ live until the popup closes (bar-popup runs this after
+                                showing the popup)
+  bluetooth-menu scan           look for nearby devices for 30 s, or stop looking
+  bluetooth-menu power on|off   turn the adapter on/off (no root needed)
+  bluetooth-menu pick <id>      paired device: connect or disconnect it. nearby device: pair with it
+  bluetooth-menu forget <id>    unpair a device (the popup asks for a second click first)
+
+Talks to BlueZ over D-Bus. Device names are chosen by whoever owns the device, and anyone nearby can
+show up in a scan: names only ever travel as data, never in a command.
+"""
+from contextlib import suppress
+import fcntl
+import hashlib
+import html
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+from gi.repository import Gio, GLib, GLibUnix
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+FOLLOWER = os.path.join(RUNTIME, "bluetooth-menu.pid")    # locked by the process behind `open`
+BUSY = os.path.join(RUNTIME, "bluetooth-menu.lock")       # locked while connecting or pairing
+BAR_POPUP = os.path.expanduser("~/.local/bin/bar-popup")
+RFKILL = "/sys/class/rfkill"
+CONTROLLERS = "/sys/class/bluetooth"
+WINDOW = "popup-bluetooth"
+
+BLUEZ = "org.bluez"
+ADAPTER, DEVICE, BATTERY = "org.bluez.Adapter1", "org.bluez.Device1", "org.bluez.Battery1"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+OBJECTS = "org.freedesktop.DBus.ObjectManager"
+
+SCAN_SECONDS = 30
+PAIR_SECONDS = 120     # BlueZ itself gives each prompt 60
+CONNECT_SECONDS = 45
+POWER_SECONDS = 5
+MAX_NEARBY = 40
+
+# BlueZ's "Icon" property (from the device's class) -> glyph
+ICONS = {
+    "audio-headset": "󰋎", "audio-headphones": "󰋋", "audio-card": "󰓃", "multimedia-player": "󰓃",
+    "input-mouse": "󰍽", "input-keyboard": "󰌌", "input-gaming": "󰊗", "input-tablet": "󰏪",
+    "phone": "󰄜", "computer": "󰌢", "video-display": "󰍹", "printer": "󰐪", "scanner": "󰐪",
+    "camera-photo": "󰄀", "camera-video": "󰄀",
+}
+ICON_OTHER = "󰂯"
+
+# the end of a BlueZ error's name, or a word in its text (BlueZ's own, not the device's) -> hint
+HINTS = (
+    ("AuthenticationCanceled", "cancelled"),
+    ("AuthenticationRejected", "the device refused"),
+    ("AuthenticationTimeout", "no answer in time"),
+    ("AuthenticationFailed", "the code didn't match, or the device refused"),
+    ("ConnectionAttemptFailed", "no answer. Is it nearby and in pairing mode?"),
+    ("key-missing", "it no longer knows this laptop. Forget it and pair again"),
+    ("page-timeout", "no answer. Is it on and nearby?"),
+    ("le-connection-abort-by-local", "no answer. Is it on and nearby?"),
+    ("connection-timeout", "no answer. Is it on and nearby?"),
+    ("connection-refused", "the device refused"),
+    ("profile-unavailable", "nothing here can use that kind of device"),
+    ("NotAvailable", "nothing here can use that kind of device"),
+    ("InProgress", "BlueZ is still busy with it"),
+    ("NotReady", "Bluetooth is off"),
+    ("Blocked", "it's blocked (rfkill)"),
+    ("ServiceUnknown", "the Bluetooth service isn't running"),
+    ("NameHasNoOwner", "the Bluetooth service isn't running"),
+    ("UnknownObject", "the device is gone. Scan again"),
+    ("UnknownMethod", "the device is gone. Scan again"),
+    ("NoReply", "no answer in time"),
+    ("Timeout", "no answer in time"),
+    ("TimedOut", "no answer in time"),
+)
+
+
+# ------------------------------------------------------------------ eww, notifications, text
+
+def eww(**variables):
+    subprocess.run(["eww", "update", *(f"{k}={v}" for k, v in variables.items())], capture_output=True)
+
+
+def status(text=""):
+    eww(bt_status=text)
+
+
+def notify(title, body="", urgent=False, replace=""):
+    """Show a notification and return its id. Keep device names in the body: the title isn't escaped."""
+    # the body is markup, and notify-send expands \ escapes in it (which could bring back a "<")
+    body = html.escape(body, quote=False).replace("\\", "\\\\")
+    cmd = ["notify-send", "-a", "bluetooth", "-p", "-u", "critical" if urgent else "normal"]
+    if replace:
+        cmd += ["-r", replace]
+    out = subprocess.run([*cmd, "--", title, body], capture_output=True, text=True).stdout.strip()
+    return out if out.isdigit() else ""
+
+
+def clean(name, limit=40):
+    """A device's name as one short line. Drops control characters, text direction overrides and the
+    private-use characters our icons are made of."""
+    name = " ".join("".join(ch if ch.isprintable() else " " for ch in name).split())
+    return name if len(name) <= limit else name[:limit - 1].rstrip() + "…"
+
+
+def popup_open():
+    try:
+        r = subprocess.run(["eww", "active-windows"], capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired:
+        return False
+    return any(line.startswith(f"{WINDOW}:") for line in r.stdout.splitlines())
+
+
+# ------------------------------------------------------------------ BlueZ
+
+class Bluez:
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.waiting = []
+
+    def stop(self):
+        """End the calls in progress (from a signal handler): they raise SystemExit."""
+        for loop in self.waiting:
+            loop.quit()
+
+    def call(self, path, interface, method, args=None, seconds=10):
+        """Call BlueZ and wait. The main loop keeps running, so the pairing agent can answer."""
+        loop = GLib.MainLoop()
+        result = {}
+
+        def done(bus, res):
+            try:
+                result["value"] = bus.call_finish(res)
+            except GLib.Error as e:
+                result["error"] = e
+            loop.quit()
+
+        # NO_AUTO_START: looking at the popup shouldn't try to start a disabled service
+        self.bus.call(BLUEZ, path, interface, method, args, None, Gio.DBusCallFlags.NO_AUTO_START,
+                      int(seconds * 1000), None, done)
+        self.waiting.append(loop)
+        loop.run()
+        self.waiting.remove(loop)
+        if "error" in result:
+            raise result["error"]
+        if "value" not in result:
+            sys.exit(1)
+        return result["value"].unpack()
+
+    def set(self, path, interface, name, value):
+        self.call(path, PROPERTIES, "Set", GLib.Variant("(ssv)", (interface, name, value)))
+
+    def objects(self):
+        """{object path: {interface: properties}}, or None if BlueZ isn't running."""
+        try:
+            return self.call("/", OBJECTS, "GetManagedObjects")[0]
+        except GLib.Error:
+            return None
+
+
+def explain(error):
+    """a D-Bus error as a short hint for the popup."""
+    name = Gio.DBusError.get_remote_error(error) or ""
+    text = error.message.removeprefix(f"GDBus.Error:{name}: ")
+    for key, hint in HINTS:
+        if name.endswith(f".{key}") or key in text:
+            return hint
+    return "timed out" if error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT) else clean(text, 80)
+
+
+def rfkill_blocks():
+    """"soft" and/or "hard" if a Bluetooth radio switch is off that way."""
+    def read(entry, name):
+        try:
+            with open(os.path.join(RFKILL, entry, name)) as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    try:
+        switches = [entry for entry in os.listdir(RFKILL) if read(entry, "type") == "bluetooth"]
+    except OSError:
+        return set()
+    return {kind for entry in switches for kind in ("soft", "hard") if read(entry, kind) == "1"}
+
+
+def has_controller():
+    try:
+        return bool(os.listdir(CONTROLLERS))
+    except OSError:
+        return False
+
+
+def find_adapter(objects):
+    """(path, properties) of the adapter to use: one that's on, or else the first."""
+    found = [(path, ifaces[ADAPTER]) for path, ifaces in (objects or {}).items() if ADAPTER in ifaces]
+    return min(found, key=lambda a: (not a[1].get("Powered"), a[0]), default=(None, {}))
+
+
+def device_row(path, ifaces):
+    dev = ifaces[DEVICE]
+    address = dev.get("Address", "")
+    alias = dev.get("Alias", "")
+    # without a name, BlueZ makes the alias from the address
+    named = bool(clean(alias)) and alias.replace("-", ":").upper() != address.upper()
+    ours, connected = bool(dev.get("Paired") or dev.get("Trusted")), bool(dev.get("Connected"))
+    return {
+        # what a click on this row means. Once the device's state changes, an old row's id is void.
+        "id": hashlib.sha256(repr((path, ours, connected)).encode()).hexdigest()[:16],
+        "path": path, "name": clean(alias) if named else address, "named": named, "address": address,
+        "icon": ICONS.get(dev.get("Icon", ""), ICON_OTHER), "typed": dev.get("Icon", "") in ICONS,
+        "paired": ours, "connected": connected,
+        "battery": ifaces.get(BATTERY, {}).get("Percentage", -1),
+    }
+
+
+def device_rows(objects):
+    adapter, _ = find_adapter(objects)
+    return [device_row(path, ifaces) for path, ifaces in (objects or {}).items()
+            if DEVICE in ifaces and ifaces[DEVICE].get("Adapter") == adapter]
+
+
+def state(objects, order=None):
+    """What the popup shows. `order` (nearby paths, oldest first) keeps rows from moving under the
+    cursor during a scan: it's updated here, with new devices at the end."""
+    path, adapter = find_adapter(objects)
+    blocks = rfkill_blocks()
+    result = {"status": "on", "on": False, "switch": True, "message": "", "hint": "",
+              "paired": [], "nearby": [], "unnamed": 0}
+    if path and adapter.get("Powered"):
+        result["on"] = True
+    elif "hard" in blocks:
+        result.update(status="blocked", switch=False, message="Bluetooth is off in hardware",
+                      hint="Check the laptop's wireless switch and the BIOS setting.")
+    elif "soft" in blocks:
+        result.update(status="blocked", message="Bluetooth is blocked",
+                      hint="The radio is off (rfkill). Turn it on here to unblock it.")
+    elif path:
+        result.update(status="off", message="Bluetooth is off",
+                      hint="It comes back on at the next restart.")
+    elif objects is None and has_controller():
+        result.update(status="stopped", switch=False, message="The Bluetooth service isn't running",
+                      hint="Start it with: sudo systemctl enable --now bluetooth")
+    else:
+        result.update(status="no-adapter", switch=False, message="No Bluetooth adapter found")
+    if not result["on"]:
+        return result
+
+    rows = device_rows(objects)
+    nearby = [row for row in rows if not row["paired"]]
+    result["unnamed"] = sum(not row["named"] for row in nearby)
+    known = {p: i for i, p in enumerate(order or ())}
+    nearby = sorted((row for row in nearby if row["named"]), key=lambda row: (
+        known.get(row["path"], len(known)), not row["typed"], row["name"].casefold(), row["path"]))
+    if order is not None:
+        order += [row["path"] for row in nearby if row["path"] not in known]
+    shown = ("id", "name", "address", "icon", "connected", "battery")
+    result["nearby"] = [{k: row[k] for k in shown} for row in nearby[:MAX_NEARBY]]
+    result["paired"] = [{k: row[k] for k in shown} for row in
+                        sorted(rows, key=lambda row: (row["name"].casefold(), row["path"])) if row["paired"]]
+    return result
+
+
+def current_objects():
+    try:
+        return Bluez().objects()
+    except GLib.Error:     # no system bus
+        return None
+
+
+def refresh():
+    s = state(current_objects())
+    eww(bluetooth=json.dumps(s))
+    return s
+
+
+# ------------------------------------------------------------------ live updates and scanning
+
+def lock(path):
+    """The locked file, or None if another process holds it. The kernel frees it when we die."""
+    f = open(path, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        f.close()
+        return None
+
+
+def signal_follower(sig):
+    """Signal the process behind the open popup. False if there is none."""
+    for _ in range(20):
+        mine = lock(FOLLOWER)
+        if mine:
+            mine.close()
+            return False
+        with open(FOLLOWER) as f:
+            pid = f.read().strip()
+        if pid:
+            with suppress(ProcessLookupError):
+                os.kill(int(pid), sig)
+            return True
+        time.sleep(0.05)     # it's just starting
+    return False
+
+
+class Follower:
+    """Keeps the popup live, and owns the scan. BlueZ ends a scan when the connection that started it
+    goes away, so it can't outlive this process, however that ends."""
+
+    def __init__(self, bluez):
+        self.bluez = bluez
+        self.loop = GLib.MainLoop()
+        self.order, self.shown, self.pending = [], None, 0
+        self.adapter, self.timer = "", 0     # the adapter being scanned with
+        self.closing = False
+
+    def run(self, scan=False):
+        for _ in range(40):     # take over from an older one
+            pidfile = lock(FOLLOWER)
+            if pidfile or not signal_follower(signal.SIGTERM):
+                break
+            time.sleep(0.05)
+        pidfile = pidfile or lock(FOLLOWER)
+        if not pidfile:
+            return
+        pidfile.truncate(0)
+        for sig, handler in ((signal.SIGTERM, self.close), (signal.SIGINT, self.close),
+                             (signal.SIGUSR1, self.toggle_scan), (signal.SIGUSR2, self.stop_scan)):
+            GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, self.keep(handler))
+        for interface, name in ((PROPERTIES, "PropertiesChanged"), (OBJECTS, None)):
+            self.bluez.bus.signal_subscribe(BLUEZ, interface, name, None, None, Gio.DBusSignalFlags.NONE,
+                                            self.changed)
+        self.bluez.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                                        None, BLUEZ, Gio.DBusSignalFlags.NONE, self.changed)
+        GLib.timeout_add(1000, self.check_popup)
+        pidfile.write(str(os.getpid()))
+        pidfile.flush()
+        try:
+            eww(bt_scanning="false", bt_forget="")
+            self.update()
+            if scan:
+                self.start_scan()
+            if not self.closing:
+                self.loop.run()
+        finally:
+            self.stop_scan()
+            pidfile.truncate(0)
+            pidfile.close()
+
+    @staticmethod
+    def keep(handler):
+        def call(*_):
+            handler()
+            return GLib.SOURCE_CONTINUE
+        return call
+
+    def close(self):
+        self.closing = True     # the loop may not have started yet
+        self.loop.quit()
+
+    def check_popup(self):
+        if not popup_open():
+            self.close()
+        return GLib.SOURCE_CONTINUE
+
+    def changed(self, *_):
+        if not self.pending:     # at most two updates a second: a scan sends lots of signals
+            self.pending = GLib.timeout_add(500, self.update)
+
+    def update(self):
+        self.pending = 0
+        s = state(self.bluez.objects(), self.order)
+        if self.adapter and not s["on"]:
+            self.stop_scan()
+        if s != self.shown:
+            self.shown = s
+            eww(bluetooth=json.dumps(s))
+        return GLib.SOURCE_REMOVE
+
+    def toggle_scan(self):
+        if self.adapter:
+            self.stop_scan()
+        else:
+            self.start_scan()
+
+    def start_scan(self):
+        path, adapter = find_adapter(self.bluez.objects())
+        if not adapter.get("Powered"):
+            return
+        self.adapter = path
+        try:
+            self.bluez.call(path, ADAPTER, "StartDiscovery")
+        except GLib.Error as e:
+            self.adapter = ""
+            status(f"Couldn't scan: {explain(e)}")
+            return
+        if not self.adapter:     # stopped while it was starting
+            return
+        self.timer = GLib.timeout_add_seconds(SCAN_SECONDS, self.scan_over)
+        eww(bt_scanning="true", bt_status="")
+
+    def scan_over(self):
+        self.timer = 0
+        self.stop_scan()
+        return GLib.SOURCE_REMOVE
+
+    def stop_scan(self):
+        path, self.adapter = self.adapter, ""
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if path:
+            with suppress(GLib.Error):     # already over if the adapter is off or gone
+                self.bluez.call(path, ADAPTER, "StopDiscovery")
+            eww(bt_scanning="false")
+
+
+def open_popup():
+    busy = lock(BUSY)
+    if busy:     # keep the status line of a pairing that's still going
+        status()
+        busy.close()
+    Follower(Bluez()).run()
+
+
+def scan():
+    if not signal_follower(signal.SIGUSR1) and popup_open():
+        Follower(Bluez()).run(scan=True)
+
+
+def show_result():
+    """The follower sees changes by itself."""
+    if not signal_follower(0):
+        refresh()
+
+
+# ------------------------------------------------------------------ actions
+
+def power(on):
+    """Through BlueZ, not rfkill: an rfkill block would outlast a reboot on ThinkPads, where the
+    firmware remembers it. BlueZ's switch is back on after a restart (AutoEnable, its default)."""
+    bluez = Bluez()
+    status("Turning Bluetooth on…" if on else "")
+    if on and "soft" in rfkill_blocks():
+        subprocess.run(["rfkill", "unblock", "bluetooth"], capture_output=True)
+    deadline = time.monotonic() + POWER_SECONDS
+    while True:     # after unblocking, the adapter can take a moment to show up
+        path, adapter = find_adapter(bluez.objects())
+        problem = "" if path else "no adapter found"
+        if path and bool(adapter.get("Powered")) != on:
+            try:
+                bluez.set(path, ADAPTER, "Powered", GLib.Variant("b", on))
+            except GLib.Error as e:
+                problem = explain(e)
+        if not problem or time.monotonic() > deadline:
+            break
+        time.sleep(0.3)
+    status(f"Couldn't turn Bluetooth {'on' if on else 'off'}: {problem}" if problem else "")
+    show_result()
+
+
+def find_device(bluez, dev_id):
+    return next((row for row in device_rows(bluez.objects()) if row["id"] == dev_id), None)
+
+
+def failed(action, row, why, replace=""):
+    status(f"Couldn't {action} {row['name']}: {why}")
+    notify(f"Couldn't {action.split()[0]}", f"{row['name']}: {why}", urgent=True, replace=replace)
+
+
+def pick(dev_id):
+    busy = lock(BUSY)
+    if not busy:     # one at a time. The status line says what it's doing
+        return
+    bluez = Bluez()
+    row = find_device(bluez, dev_id)
+    if row is None:     # it changed since the click
+        status("That device changed or went away. Try again")
+    else:
+        signal_follower(signal.SIGUSR2)     # connecting is slow and unreliable during a scan
+        if not row["paired"]:
+            pair(bluez, row)
+        elif row["connected"]:
+            disconnect(bluez, row)
+        else:
+            connect(bluez, row)
+    show_result()
+
+
+def disconnect(bluez, row):
+    status(f"Disconnecting {row['name']}…")
+    try:
+        bluez.call(row["path"], DEVICE, "Disconnect", seconds=CONNECT_SECONDS)
+        status()
+    except GLib.Error as e:
+        failed("disconnect", row, explain(e))
+
+
+def connect(bluez, row):
+    status(f"Connecting to {row['name']}…")
+    try:
+        bluez.call(row["path"], DEVICE, "Connect", seconds=CONNECT_SECONDS)
+        status()
+        notify("Bluetooth connected", row["name"])
+    except GLib.Error as e:
+        failed("connect to", row, explain(e))
+
+
+def forget(dev_id):
+    bluez = Bluez()
+    row = find_device(bluez, dev_id)
+    eww(bt_forget="")
+    if row and row["paired"]:
+        adapter, _ = find_adapter(bluez.objects())
+        try:
+            bluez.call(adapter, ADAPTER, "RemoveDevice", GLib.Variant("(o)", (row["path"],)))
+            status(f"Forgot {row['name']}")
+        except GLib.Error as e:
+            failed("forget", row, explain(e))
+    show_result()
+
+
+# ------------------------------------------------------------------ pairing
+
+class Rejected(Exception):
+    pass
+
+
+class Agent:
+    """Answers BlueZ's questions about the one device the owner clicked, and refuses all others.
+
+    BlueZ asks the agent of the program that called Pair(), so this never asks to be the default:
+    blueman's applet keeps that job. (BlueZ does fall back to any agent if there's no default one,
+    which is why the device is checked on every call.)"""
+
+    PATH = "/dotfiles/bluetooth_menu/agent"
+    XML = """<node><interface name="org.bluez.Agent1">
+      <method name="Release"/>
+      <method name="Cancel"/>
+      <method name="RequestPinCode"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+      <method name="DisplayPinCode"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+      <method name="RequestPasskey"><arg type="o" direction="in"/><arg type="u" direction="out"/></method>
+      <method name="DisplayPasskey"><arg type="o" direction="in"/><arg type="u" direction="in"/>
+        <arg type="q" direction="in"/></method>
+      <method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
+      <method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+      <method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+    </interface></node>"""
+    YES, NO = "Yes, pair", "No, cancel"
+
+    def __init__(self, bluez, row):
+        self.bluez, self.device, self.name = bluez, row["path"], row["name"]
+        self.prompt = None         # the wofi window that's open
+        self.code = ""             # the code being shown
+        self.notification = ""     # its notification, which the result then replaces
+        self.refused = False
+        self.object = 0
+
+    def __enter__(self):
+        interface = Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0]
+        self.object = self.bluez.bus.register_object(self.PATH, interface, self.on_call, None, None)
+        self.bluez.call("/org/bluez", "org.bluez.AgentManager1", "RegisterAgent",
+                        GLib.Variant("(os)", (self.PATH, "KeyboardDisplay")))
+        return self
+
+    def __exit__(self, *_):
+        self.dismiss()
+        with suppress(GLib.Error):
+            self.bluez.call("/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent",
+                            GLib.Variant("(o)", (self.PATH,)))
+        self.bluez.bus.unregister_object(self.object)
+
+    def on_call(self, _bus, _sender, _path, _interface, method, params, call):
+        args = params.unpack()
+        if method in ("Release", "Cancel"):
+            self.dismiss()
+            call.return_value(None)
+        elif args[0] != self.device:     # someone else is trying to pair or connect
+            self.reject(call)
+        elif method == "DisplayPinCode":
+            self.show_code(args[1])
+            call.return_value(None)
+        elif method == "DisplayPasskey":     # sent again for every key typed
+            self.show_code(f"{args[1]:06}")
+            call.return_value(None)
+        elif method == "RequestConfirmation":
+            self.ask(call, f"Code {args[1]:06}: does “{self.name}” show the same?", self.confirmed)
+        elif method == "RequestAuthorization":
+            self.ask(call, f"Pair with “{self.name}”?", self.confirmed)
+        elif method == "RequestPinCode":
+            self.ask(call, f"PIN for “{self.name}” (often 0000 or 1234)", self.pin_code, typed=True)
+        elif method == "RequestPasskey":
+            self.ask(call, f"6-digit code shown on “{self.name}”", self.passkey, typed=True)
+        elif method == "AuthorizeService" and self.is_paired():
+            call.return_value(None)
+        else:
+            self.reject(call)
+
+    @staticmethod
+    def reject(call):
+        call.return_dbus_error("org.bluez.Error.Rejected", "Rejected")
+
+    def is_paired(self):
+        """Only true once the pairing the owner asked for went through."""
+        # on_call runs inside the loop of another call: this one's loop nests in it
+        with suppress(GLib.Error):
+            return self.bluez.call(self.device, PROPERTIES, "Get",
+                                   GLib.Variant("(ss)", (DEVICE, "Paired")))[0]
+        return False
+
+    def show_code(self, code):
+        if code != self.code:
+            self.code = code
+            status(f"Type {code} on {self.name}, then Enter")
+            self.notification = notify(f"Type {code}, then Enter", f"On {self.name}, to pair it.",
+                                       urgent=True, replace=self.notification)
+
+    def ask(self, call, question, answer, typed=False):
+        """Ask with wofi. Anything but a clear answer refuses."""
+        self.dismiss()
+        subprocess.run([BAR_POPUP, "close"], capture_output=True)     # it would sit above wofi
+        # "no" comes first, and no cache: wofi would move a past choice to the top
+        proc = self.prompt = Gio.Subprocess.new(
+            ["wofi", "--dmenu", "--cache-file", "/dev/null", "--lines", "1" if typed else "3",
+             "--prompt", question],
+            Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE
+            | Gio.SubprocessFlags.STDERR_SILENCE)
+
+        def answered(proc, res):
+            try:
+                _, out, _ = proc.communicate_utf8_finish(res)
+                if not proc.get_successful():
+                    raise Rejected
+                value = answer(out.rstrip("\n"))
+            except (Rejected, GLib.Error):
+                self.refused = True
+                self.reject(call)
+            else:
+                call.return_value(value)
+            if self.prompt is proc:
+                self.prompt = None
+
+        proc.communicate_utf8_async("" if typed else f"{self.NO}\n{self.YES}\n", None, answered)
+
+    def dismiss(self):
+        if self.prompt:
+            self.prompt.force_exit()
+            self.prompt = None
+
+    def confirmed(self, text):
+        if text != self.YES:
+            raise Rejected
+
+    @staticmethod
+    def pin_code(text):
+        if not (1 <= len(text.encode()) <= 16 and text.isprintable()):
+            raise Rejected
+        return GLib.Variant("(s)", (text,))
+
+    @staticmethod
+    def passkey(text):
+        if not (text.isascii() and text.isdigit() and len(text) <= 6):
+            raise Rejected
+        return GLib.Variant("(u)", (int(text),))
+
+
+def pair(bluez, row):
+    """Pair, trust and connect. Doesn't make the laptop discoverable: we're the ones calling."""
+    # killed: leave through Agent.__exit__, which closes the prompt. BlueZ then drops the attempt
+    GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: bluez.stop() or True)
+    status(f"Pairing with {row['name']}…")
+    replace = ""
+    try:
+        with Agent(bluez, row) as agent:
+            try:
+                bluez.call(row["path"], DEVICE, "Pair", seconds=PAIR_SECONDS)
+            except GLib.Error as e:
+                if agent.refused:
+                    status(f"Didn't pair with {row['name']}")
+                else:
+                    failed("pair with", row, explain(e), agent.notification)
+                return
+            finally:
+                replace = agent.notification
+            # so it can reconnect by itself. Only now: the owner asked for it and it went through
+            bluez.set(row["path"], DEVICE, "Trusted", GLib.Variant("b", True))
+            status(f"Connecting to {row['name']}…")
+            try:
+                bluez.call(row["path"], DEVICE, "Connect", seconds=CONNECT_SECONDS)
+            except GLib.Error as e:
+                status(f"Paired with {row['name']}, but it isn't connected: {explain(e)}")
+                notify("Bluetooth paired", f"{row['name']} isn't connected: {explain(e)}", replace=replace)
+                return
+            status()
+            notify("Bluetooth paired and connected", row["name"], replace=replace)
+    except GLib.Error as e:     # the agent couldn't register, or BlueZ stopped
+        failed("pair with", row, explain(e), replace)
+
+
+def main():
+    args = sys.argv[1:] or ["refresh"]
+    if args == ["refresh"]:
+        refresh()
+    elif args == ["open"]:
+        open_popup()
+    elif args == ["scan"]:
+        scan()
+    elif args in (["power", "on"], ["power", "off"]):
+        power(args[1] == "on")
+    elif len(args) == 2 and args[0] == "pick":
+        pick(args[1])
+    elif len(args) == 2 and args[0] == "forget":
+        forget(args[1])
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

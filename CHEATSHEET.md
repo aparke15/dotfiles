@@ -89,6 +89,7 @@ Hover any module for details.
 | clipboard | pick from history | delete one entry | **wipe history** (asks first) | |
 | volume | sound menu: sliders, output/input devices, per-app volume | mute | mute mic | volume |
 | wifi | wifi menu: on/off, networks, click to join | connection editor | | |
+| bluetooth | bluetooth menu: on/off, connect, pair, forget | bluetooth manager | | |
 | battery | battery menu: both batteries, charge limit, power profile | | | |
 | brightness | panel with slider | | | brightness |
 | clock | GNOME Calendar | month / year view | back to today | change month |
@@ -185,6 +186,7 @@ The session name at the top left turns orange while tmux waits for that key.
 | snapshot the system before something risky | `sys-update snapshot` |
 | drop the pre-update snapshot once all is well | `sys-update snapshot clean` |
 | connect to wifi | click the wifi icon and pick a network (or run `nmtui`) |
+| connect or pair a Bluetooth device | click the bluetooth icon and pick it. New device: put it in pairing mode and press the scan button first |
 | change audio output / input | click the volume icon and pick a device |
 | charge to 100% for a trip | battery icon → **Charge to 100%** (back to 80% after reboot or **Restore limit**) |
 | stop the screen locking (presentation, download) | `SUPER + A` → **Keep awake** (turn it off after) |

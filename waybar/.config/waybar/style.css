@@ -48,6 +48,7 @@ window#waybar {
 #backlight,
 #pulseaudio,
 #network,
+#bluetooth,
 #cpu,
 #memory,
 #tray,
@@ -77,6 +78,7 @@ window#waybar {
 #backlight:hover,
 #pulseaudio:hover,
 #network:hover,
+#bluetooth:hover,
 #custom-swaync:hover,
 #custom-cliphist:hover,
 #custom-sysmon:hover,
@@ -91,6 +93,10 @@ window#waybar {
 #pulseaudio.muted { color: #928374; }
 #network.disconnected { color: #fb4934; }
 #network.linked { color: #fabd2f; }
+#bluetooth.off,
+#bluetooth.disabled,
+#bluetooth.no-controller { color: #928374; }
+#bluetooth.connected { color: #fabd2f; }
 #battery.charging,
 #battery.plugged { color: #b8bb26; }
 #custom-swaync.dnd-none,

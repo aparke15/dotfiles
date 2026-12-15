@@ -432,15 +432,26 @@ managers open at 1200x800; kitty is slightly transparent; Brave is always opaque
 
 Lightweight zsh without oh-my-zsh: daily-cached `compinit`, essential `git` aliases,
 system-installed autosuggestions and syntax highlighting, fzf, zoxide, and a starship prompt.
-`~/.zshenv` adds `~/.local/bin` to `PATH` and sets `VISUAL`/`EDITOR` (`code --wait` in a local
-graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
+`~/.zshenv` adds `~/.local/bin`, the mise shims and pnpm's global binaries to `PATH` and sets
+`VISUAL`/`EDITOR` (`code --wait` in a local graphical session, otherwise nvim/vim/nano on a TTY or
+over SSH).
+
+**Agents and scripts** get plain commands. Claude Code and Codex source `~/.zshrc` from a
+non-interactive shell and copy its aliases, so the aliases (including `cd` as zoxide's `z`) and
+`mise activate` are only set at a real prompt. Without a terminal, `VISUAL`/`EDITOR` is
+`~/.local/bin/tty-editor`, which leaves the file unchanged instead of blocking on a VS Code window.
+It decides when it runs, so a VS Code or other GUI app that inherits it still gets a real editor
+in its terminals.
 
 - **mise** (`~/.config/mise/config.toml`) manages Node (`lts` by default), `pnpm` (`latest`),
   and any per-repo runtimes pinned in `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`,
   or `.python-version`. Leaving a project restores the global defaults. Both `auto_install` and
   `not_found_auto_install` are off so `cd` never triggers surprise downloads; run `mise install`
   in a project to install a missing version.
-- **`PNPM_HOME`** (`~/.local/share/pnpm`) stays on `PATH` for `pnpm add -g` binaries.
+  At a prompt `mise activate` puts the real tools on `PATH`; everything else (Hyprland apps, systemd
+  user services, agents, `zsh -c`) uses the shims in `~/.local/share/mise/shims`, which pick the
+  version from the current folder.
+- **`PNPM_HOME`** (`~/.local/share/pnpm`) and its `bin` stay on `PATH` for `pnpm add -g` binaries.
 - **uv** handles Python project environments (`uv venv`, `uv sync`, `uv run`) and isolated Python
   CLIs (`uv tool install ...`, whose shims live in `~/.local/bin`), keeping Arch's `/usr/bin/python3`
   untouched for the `bin/.local/bin/*` desktop helpers.

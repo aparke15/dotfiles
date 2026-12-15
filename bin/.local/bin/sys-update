@@ -762,6 +762,18 @@ verify() {
 }
 
 # ---------- post-boot health check ----------
+# node and pnpm come from the mise shims: ask with only the PATH the systemd user session has
+check_session_path() {
+  command -v mise >/dev/null || return 0
+  local session_path tool missing=""
+  session_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')"
+  for tool in node pnpm; do
+    env -i HOME="$HOME" PATH="$session_path" "$BASH" -c 'command -v "$1" >/dev/null' _ "$tool" || missing+=" $tool"
+  done
+  [[ -z "$missing" ]] && ok "node and pnpm on the session PATH" \
+    || warn "not on the session PATH:$missing (run mise install, then log out and in)"
+}
+
 # match by command path too: process names are cut to 15 chars (xdg-desktop-portal-hyprland)
 running() { pgrep -x "$1" >/dev/null 2>&1 || pgrep -f "(^|/)$1( |$)" >/dev/null; }
 
@@ -808,6 +820,8 @@ session_check() {
   done
   pgrep -f 'wl-paste --type text --watch .*cliphist' >/dev/null && ok "clipboard history running" \
     || fail "clipboard history (wl-paste | cliphist) isn't running"
+
+  check_session_path
 
   [[ -d "/usr/lib/modules/$(uname -r)" ]] && ok "running kernel matches installed modules" \
     || warn "kernel was updated since boot: reboot to finish"

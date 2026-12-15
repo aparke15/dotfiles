@@ -69,71 +69,85 @@ export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
 export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border'
 export FZF_CTRL_T_OPTS='--preview "bat --style=numbers --color=always --line-range=:300 {} 2>/dev/null"'
 
+# --- is a person typing here? ---
+# agents (Claude Code, Codex) source this file from a `zsh -c` without a terminal and copy the
+# aliases into every command they run; VS Code runs `zsh -ilc` to read the environment.
+# those, and scripts, must get plain commands: aliases and `mise activate` are for a prompt only.
+_at_prompt=0
+if [[ -o interactive && -t 0 && ${+ZSH_EXECUTION_STRING} -eq 0 &&
+      -z "${CLAUDECODE:-}${CODEX_CI:-}${CODEX_SANDBOX:-}${AI_AGENT:-}${AGENT:-}" ]]; then
+  _at_prompt=1
+fi
+
 # --- atuin: searchable history on Ctrl+R (replaces fzf's, so it has to come after it) ---
-if (( $+commands[atuin] )); then
+if (( _at_prompt && $+commands[atuin] )); then
   export ATUIN_CONFIG_DIR="$HOME/.config/atuin"   # newer versions prefer ~/.atuin/config.toml
   ZSH_AUTOSUGGEST_STRATEGY=(history)              # atuin adds itself in front. keep zsh's as a fallback
   eval "$(atuin init zsh)"
 fi
 
-# --- aliases ---
-# git (lightweight replacement for oh-my-zsh git plugin)
-alias g='git'
-alias ga='git add'
-alias gaa='git add --all'
-alias gap='git add --patch'
-alias gb='git branch'
-alias gba='git branch --all'
-alias gc='git commit --verbose'
-alias gca='git commit --verbose --all'
-alias gcmsg='git commit --message'
-alias gco='git checkout'
-alias gcb='git checkout -b'
-alias gsw='git switch'
-alias gswc='git switch -c'
-alias gd='git diff'
-alias gdca='git diff --cached'
-alias gds='git plain-diff'  # plain unified diff without delta/difftastic
-alias gf='git fetch'
-alias gl='git pull'
-alias glog='git log --oneline --decorate --graph'
-alias gp='git push'
-alias gpf='git push --force-with-lease'
-alias grb='git rebase'
-alias gs='git status -sb'
-alias gst='git status'
-alias gsta='git stash push'
-alias gstp='git stash pop'
-
-# zoxide: smarter cd
+# zoxide: `z` and `zi` everywhere; `cd` only jumps at a prompt (below)
 if (( $+commands[zoxide] )); then
   eval "$(zoxide init zsh)"
-  alias cd='z'   # optional: make "cd" jump-smart
-  alias zz='z -' # jump back
 fi
 
-# eza: better ls
-alias ls='eza --icons --group-directories-first --git'
-alias ll='eza -lah --icons --group-directories-first --git'
-alias lt='eza -T --icons --level=2'  # small tree
+# --- aliases ---
+if (( _at_prompt )); then
+  # git (lightweight replacement for oh-my-zsh git plugin)
+  alias g='git'
+  alias ga='git add'
+  alias gaa='git add --all'
+  alias gap='git add --patch'
+  alias gb='git branch'
+  alias gba='git branch --all'
+  alias gc='git commit --verbose'
+  alias gca='git commit --verbose --all'
+  alias gcmsg='git commit --message'
+  alias gco='git checkout'
+  alias gcb='git checkout -b'
+  alias gsw='git switch'
+  alias gswc='git switch -c'
+  alias gd='git diff'
+  alias gdca='git diff --cached'
+  alias gds='git plain-diff'  # plain unified diff without delta/difftastic
+  alias gf='git fetch'
+  alias gl='git pull'
+  alias glog='git log --oneline --decorate --graph'
+  alias gp='git push'
+  alias gpf='git push --force-with-lease'
+  alias grb='git rebase'
+  alias gs='git status -sb'
+  alias gst='git status'
+  alias gsta='git stash push'
+  alias gstp='git stash pop'
 
-# ripgrep + fd helpers
-alias rg='rg --hidden --glob "!.git"'
-alias fda='fd --hidden --follow --no-ignore'
+  # zoxide: smarter cd
+  if (( $+commands[zoxide] )); then
+    alias cd='z'   # optional: make "cd" jump-smart
+    alias zz='z -' # jump back
+  fi
 
-# bat: colorful cat
-alias cat='bat -pp'  # -pp = plain pager: preserves colors, no wrapping
+  # eza: better ls
+  alias ls='eza --icons --group-directories-first --git'
+  alias ll='eza -lah --icons --group-directories-first --git'
+  alias lt='eza -T --icons --level=2'  # small tree
 
-# editor & git TUI
-alias v='nvim'
-alias lg='lazygit'
+  # ripgrep + fd helpers
+  alias rg='rg --hidden --glob "!.git"'
+  alias fda='fd --hidden --follow --no-ignore'
+
+  # bat: colorful cat
+  alias cat='bat -pp'  # -pp = plain pager: preserves colors, no wrapping
+
+  # editor & git TUI
+  alias v='nvim'
+  alias lg='lazygit'
+fi
 
 # --- runtimes via mise (node, pnpm, python, .nvmrc/.python-version) ---
-# keep PNPM_HOME on PATH for `pnpm add -g` binaries; mise manages pnpm itself
-export PNPM_HOME="$HOME/.local/share/pnpm"
-path+=("$PNPM_HOME")
-
-if (( $+commands[mise] )); then
+# .zshenv puts the mise shims and PNPM_HOME on PATH. at a prompt, activation swaps the shims for the
+# real tool paths and updates them on cd; elsewhere that hook never runs, so the shims stay.
+if (( _at_prompt && $+commands[mise] )); then
   eval "$(mise activate zsh)"
 fi
 
@@ -158,6 +172,8 @@ fi
 if [[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 fi
+
+unset _at_prompt
 
 # --- speed tips ---
 # if you ever add slow stuff, profile load with: zmodload zsh/zprof; zprof

@@ -95,7 +95,7 @@
         (for net in {wifi.networks}
           (button :class "row ${net.active ? 'active' : ''}"
                   :tooltip {net.active ? "Connected" : net.saved ? "Saved: click to connect" : net.secure ? "Click and enter the password" : "Open network: click to connect"}
-                  :onclick "~/.local/bin/wifi-menu pick ${net.idx} &"
+                  :onclick "~/.local/bin/wifi-menu pick ${net.id} &"
             (box :space-evenly false :spacing 10
               (label :class "sig" :text {net.icon})
               (label :halign "start" :hexpand true :limit-width 24 :text {net.ssid})

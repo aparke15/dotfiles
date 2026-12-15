@@ -3,12 +3,13 @@
 
   media-menu waybar           stream JSON for the waybar module (hidden when nothing is playing)
   media-menu refresh          push the card's state to eww (variable "media")
-  media-menu open             keep the position live while the popup is open
+  media-menu open             keep the position live while the popup is open; delete old artwork
   media-menu play-pause|next|previous|shuffle|loop
   media-menu seek <seconds>   jump to a position
   media-menu select <player>  control this player (when several are open)
 
-Artwork: file:// URLs are used directly, http(s) ones are downloaded once to ~/.cache/media-art/.
+Artwork: file:// URLs are used directly, http(s) ones are downloaded once to ~/.cache/media-art/
+(5 MB at most) and deleted after 30 days without use.
 """
 import ctypes
 import hashlib
@@ -25,6 +26,12 @@ HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 SELECTED = os.path.join(RUNTIME, "media-player")
 ART_DIR = f"{os.environ.get('XDG_CACHE_HOME', HOME + '/.cache')}/media-art"
+ART_DAYS = 30
+# The URL comes from whatever is playing. Plain http is fine to start with (local players), but a
+# redirect has to go to https. --globoff: "[1-999]" in a URL would otherwise mean 999 downloads.
+# --max-filesize also stops responses that don't announce their size, from curl 8.4 on.
+CURL = ["curl", "-fsSL", "-m", "4", "--globoff", "--max-filesize", "5M", "--max-redirs", "3",
+        "--proto", "=http,https", "--proto-redir", "=https"]
 SEP = "\x1f"
 FIELDS = ["playerName", "status", "artist", "title", "album", "mpris:length", "position", "mpris:artUrl"]
 FMT = SEP.join("{{%s}}" % f for f in FIELDS)
@@ -79,11 +86,13 @@ def art(url):
     if url.startswith(("http://", "https://")):
         os.makedirs(ART_DIR, exist_ok=True)
         path = os.path.join(ART_DIR, hashlib.sha1(url.encode()).hexdigest())
-        if not os.path.exists(path):
+        try:
+            os.utime(path)  # still in use: see prune_art()
+        except FileNotFoundError:
             fd, tmp = tempfile.mkstemp(dir=ART_DIR, suffix=".part")  # unique per download
             os.close(fd)
             try:
-                r = subprocess.run(["curl", "-fsSL", "-m", "4", "-o", tmp, url], capture_output=True)
+                r = subprocess.run([*CURL, "-o", tmp, url], capture_output=True)
                 if r.returncode != 0:
                     return ""
                 os.replace(tmp, path)  # atomic
@@ -92,6 +101,21 @@ def art(url):
                     os.unlink(tmp)
         return path
     return ""
+
+
+def prune_art():
+    """delete artwork not used for ART_DAYS, and partial downloads a killed media-menu left behind."""
+    now = time.time()
+    try:
+        files = list(os.scandir(ART_DIR))
+    except FileNotFoundError:
+        return
+    for f in files:
+        try:
+            if now - f.stat().st_mtime > (60 if f.name.endswith(".part") else ART_DAYS * 86400):
+                os.unlink(f)
+        except OSError:  # already gone
+            pass
 
 
 def meta(player):
@@ -230,6 +254,7 @@ def main():
     elif cmd == "refresh":
         refresh()
     elif cmd == "open":
+        prune_art()
         follow_position()
     elif cmd in ("play-pause", "next", "previous", "shuffle", "loop"):
         act(cmd)

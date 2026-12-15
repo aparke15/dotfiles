@@ -155,7 +155,8 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `scratch-term` | `SUPER + SHIFT + Return` | shows or hides the persistent terminal: kitty in the scratchpad, attached to the tmux session `main` |
 | `dev-session` | you, tmux `prefix + f` | fzf project switcher: one tmux session per project |
-| `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one; cancelling with `Esc` changes nothing |
+| `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one, `wipe` clears everything after asking; cancelling with `Esc` changes nothing |
+| `cliphist-store` | `wl-paste --watch`, from login | saves each copy to the clipboard history (last 200), except what a password manager marks as secret |
 | `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
 | `keybinds-menu` | `SUPER + /` | keybind overlay: reads every bind's description live from Hyprland |
@@ -177,7 +178,7 @@ Scripts in `bin/.local/bin/`:
 ## How the desktop fits together
 
 **At login** `hyprland.lua` starts: polkit agent, desktop portals, hyprpaper, hypridle, waybar,
-swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist store`), and the post-update health
+swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist-store`), and the post-update health
 check. It also loads the Hyprspace plugin.
 
 **Idle** (`hypridle.conf`):
@@ -237,8 +238,10 @@ get two lock screens. The session also locks before sleep.
 - If `~/.local/bin/<name>-menu` exists, it runs with `refresh` before the window shows (so data is
   never stale) and with `open` in the background afterwards (for slow things like a wifi scan).
 - **Wi-Fi**: on/off, the current network with Disconnect, and nearby networks (one row per network
-  at its strongest signal; hidden networks skipped). Click a row to join:
-  - saved and open networks connect straight away
+  at its strongest signal; hidden networks skipped). A secured and an open network with the same
+  name get separate rows, and only the one a saved profile fits is marked saved. Click a row to join:
+  - saved networks activate their profile (by UUID), so a look-alike with other security is never used
+  - open networks connect straight away
   - new secured ones ask for the password with a hidden wofi prompt
   - enterprise (802.1X) networks point you to the connection editor
   - a failed join deletes the profile it created (by UUID, so never one you already had), and a
@@ -281,6 +284,7 @@ get two lock screens. The session also locks before sleep.
     that don't support them.
   - when several players are open, chips pick which one the card controls
   - artwork from `file://` URLs is used directly; web artwork is cached in `~/.cache/media-art/`
+    (up to 5 MB each, deleted after 30 days without use)
   - the bar module streams `playerctl --follow`, so it updates instantly. Its `playerctl` child
     exits with it, so waybar reloads don't leave processes behind.
 - **System monitor** (`CPU% temp°` at the left of the bar's right side, updated every 3 s):

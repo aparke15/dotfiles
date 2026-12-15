@@ -1,5 +1,6 @@
 """Offline regression fixtures for the desktop scripts and config checker."""
 
+import http.server
 import json
 import os
 import runpy
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -652,3 +655,337 @@ class BootBackupTest(IsolatedTest):
         self.assertIn("\nWhen = PreTransaction\n", text)
         self.assertNotIn("\nAbortOnFail", text)
         self.assertTrue(os.access(check.ROOT / "system/usr/local/bin/boot-backup", os.X_OK))
+
+
+WPA2 = ("WPA2", "(none)", "pair_ccmp group_ccmp psk")
+WPA3 = ("WPA3", "(none)", "pair_ccmp group_ccmp sae")
+TRANSITION = ("WPA2 WPA3", "(none)", "pair_ccmp group_ccmp psk sae")
+ENTERPRISE = ("WPA2 802.1X", "(none)", "pair_ccmp group_ccmp 802.1X")
+OPEN = ("", "(none)", "(none)")
+OWE = ("OWE", "(none)", "pair_ccmp group_ccmp owe")
+OWE_TM = ("OWE-TM", "(none)", "owe")
+
+
+class WifiMenuTest(IsolatedTest):
+    """A stand-in nmcli answers with the same text as NetworkManager 1.58 and logs its calls."""
+
+    def setUp(self):
+        super().setUp()
+        commands = self.tmp / "bin"
+        commands.mkdir()
+        self.calls = self.tmp / "calls"
+        self.data = self.tmp / "nmcli.json"
+        (commands / "nmcli").write_text(f"#!{sys.executable} -I\n" + '''
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["CALLS"], "a") as f:
+    print(*args, file=f)
+data = json.load(open(os.environ["NMCLI_DATA"]))
+profiles = data["profiles"]
+if args[:2] == ["radio", "wifi"]:
+    print("enabled")
+elif "list" in args:
+    def escape(text):
+        return text.replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
+    for row in data["aps"]:
+        values = {"SSID": escape(bytes.fromhex(row["SSID-HEX"]).decode()), **row}
+        print(":".join(values[name] for name in args[args.index("-f") + 1].split(",")))
+elif args[-2:] == ["connection", "show"]:
+    print("11111111-1111-4111-8111-111111111111:802-3-ethernet")
+    for uid in [*profiles, *data["deleted"]]:
+        print(f"{uid}:802-11-wireless")
+elif "show" in args:
+    for uid in args[args.index("show") + 2::2]:
+        if uid not in profiles:
+            sys.exit(f"Error: {uid} - no such connection profile.")
+        print("connection.uuid:" + uid, *(f"{k}:{v}" for k, v in profiles[uid].items()), "", sep="\\n")
+elif "up" in args:
+    sys.exit(0 if args[-1] in profiles else 10)
+else:
+    sys.exit(2)
+''', encoding="utf-8")
+        for name in ("eww", "notify-send"):
+            (commands / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n', encoding="utf-8")
+        popup = Path(self.env["HOME"]) / ".local/bin/bar-popup"
+        popup.parent.mkdir(parents=True)
+        popup.write_text("#!/bin/sh\n", encoding="utf-8")
+        for command in (popup, *commands.iterdir()):
+            command.chmod(0o700)
+        self.env.update(PATH=str(commands), CALLS=str(self.calls), NMCLI_DATA=str(self.data),
+                        XDG_RUNTIME_DIR=str(self.tmp))
+        self.wifi = self.load("wifi-menu")
+        self.join_new = self.wifi["join_new"] = Mock(return_value=(True, ""))
+        self.ask_password = self.wifi["ask_password"] = Mock(return_value="fixture-password")
+        self.aps, self.profiles, self.deleted = [], {}, []
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+
+    def ap(self, ssid, security, signal=50, in_use=" "):
+        raw = ssid if isinstance(ssid, bytes) else ssid.encode()
+        self.aps.append(dict(zip(("SECURITY", "WPA-FLAGS", "RSN-FLAGS"), security),
+                             **{"IN-USE": in_use, "SSID-HEX": raw.hex().upper(), "SIGNAL": str(signal)}))
+
+    def profile(self, number, ssid, key_mgmt, used=1, mode="infrastructure"):
+        uid = f"00000000-0000-4000-8000-{number:012}"
+        self.profiles[uid] = {"connection.timestamp": used, "802-11-wireless.mode": mode,
+                              **({"802-11-wireless-security.key-mgmt": key_mgmt} if key_mgmt else {}),
+                              "802-11-wireless.ssid": ssid}
+        return uid
+
+    def rows(self):
+        self.data.write_text(json.dumps({"aps": self.aps, "profiles": self.profiles,
+                                         "deleted": self.deleted}), encoding="utf-8")
+        return self.wifi["refresh"]()["networks"]
+
+    def click(self, row):
+        self.calls.write_text("", encoding="utf-8")
+        self.wifi["pick"](row["id"])
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def summary(self):
+        return [(row["ssid"], row["secure"], row["saved"]) for row in self.rows()]
+
+    def test_open_lookalike_gets_its_own_unsaved_row(self):
+        uid = self.profile(1, "fixture", "wpa-psk")
+        # Listed first and stronger: the cases that used to decide the merged row.
+        self.ap("fixture", OPEN, 99)
+        self.ap("fixture", WPA2, 40)
+        self.ap("fixture", WPA2, 60)
+        self.assertEqual(self.summary(), [("fixture", True, True), ("fixture", False, False)])
+        saved, lookalike = self.rows()
+        self.assertEqual((saved["signal"], saved["uuid"], lookalike["signal"]), (60, uid, 99))
+
+        calls = self.click(saved)
+        self.assertIn(f"connection up uuid {uid}", calls)
+        self.assertFalse([call for call in calls if "wifi connect" in call or "add" in call])
+        self.join_new.assert_not_called()
+        self.ask_password.assert_not_called()
+
+        self.click(lookalike)
+        self.join_new.assert_called_once_with("fixture", None)
+
+    def test_saved_row_never_creates_a_profile_even_if_its_own_is_gone(self):
+        self.profile(1, "fixture", "wpa-psk")
+        self.ap("fixture", WPA2)
+        self.ap("fixture", OPEN)
+        saved, _ = self.rows()
+        # Deleted after the popup was drawn, first unnoticed and then noticed by another refresh.
+        self.profiles.clear()
+        self.data.write_text(json.dumps({"aps": self.aps, "profiles": {}, "deleted": []}), encoding="utf-8")
+        self.assertTrue([call for call in self.click(saved) if call.startswith("notify-send -u critical")])
+        self.rows()
+        self.assertFalse([call for call in self.click(saved) if " up " in call])
+        self.join_new.assert_not_called()
+        self.ask_password.assert_not_called()
+
+    def test_saved_only_when_key_management_fits(self):
+        fits = {
+            WPA2: {"wpa-psk"}, WPA3: {"wpa-psk", "sae"}, TRANSITION: {"wpa-psk", "sae"},
+            ENTERPRISE: {"wpa-eap", "ieee8021x"}, OPEN: {None}, OWE: {"owe"}, OWE_TM: {None, "owe"},
+            ("WEP", "(none)", "(none)"): {"none", "ieee8021x"},
+            ("WPA1", "pair_tkip group_tkip psk", "(none)"): {"wpa-psk"},
+            ("SOMETHING-NEW", "(none)", "pair_x group_x new"): set(),
+        }
+        for security in fits:
+            self.ap(f"fixture {security[0]}", security)
+        for key_mgmt in (None, "none", "ieee8021x", "wpa-psk", "sae", "owe", "wpa-eap"):
+            for number, security in enumerate(fits):
+                self.profile(number, f"fixture {security[0]}", key_mgmt)
+            rows = {row["ssid"]: row for row in self.rows()}
+            for security, expected in fits.items():
+                with self.subTest(security=security[0], key_mgmt=key_mgmt):
+                    row = rows[f"fixture {security[0]}"]
+                    self.assertEqual(row["saved"], key_mgmt in expected)
+                    self.assertEqual(row["secure"], security not in (OPEN, OWE, OWE_TM))
+
+    def test_last_used_fitting_profile_wins(self):
+        self.profile(1, "fixture", "wpa-psk", used=5)
+        newest = self.profile(2, "fixture", "wpa-psk", used=20)
+        self.profile(3, "fixture", None, used=30)
+        self.profile(4, "fixture", "wpa-psk", used=40, mode="ap")  # this laptop's own hotspot
+        self.ap("fixture", TRANSITION)
+        (row,) = self.rows()
+        self.assertEqual(row["uuid"], newest)
+
+    def test_unusual_ssids(self):
+        for number, ssid in enumerate(("a:b\\c", "back\\:slash\\", "802-11-wireless.ssid:x"), 1):
+            self.profile(number, ssid, "wpa-psk")
+            self.ap(ssid, WPA2, 90 - number)
+        self.ap("", WPA2, 99)            # hidden
+        self.ap(b"\0\0\0", WPA2, 99)     # hidden too
+        self.ap("evil\n*:686F6D65:99:WPA2:(none):psk", OPEN, 10)
+        self.assertEqual(self.summary(), [
+            ("a:b\\c", True, True), ("back\\:slash\\", True, True), ("802-11-wireless.ssid:x", True, True),
+            ("evil\n*:686F6D65:99:WPA2:(none):psk", False, False),
+        ])
+
+    def test_active_marker_stays_on_the_connected_kind(self):
+        self.profile(1, "fixture", "wpa-psk")
+        self.ap("fixture", OPEN, 99, in_use="*")
+        self.ap("fixture", WPA2, 40)
+        connected, saved = self.rows()
+        self.assertEqual((connected["active"], connected["secure"]), (True, False))
+        self.assertEqual((saved["active"], saved["saved"]), (False, True))
+        self.assertFalse([call for call in self.click(connected) if call.startswith("connection")])
+
+    def test_password_is_asked_only_for_new_password_networks(self):
+        self.ap("fixture", WPA3)
+        (row,) = self.rows()
+        self.click(row)
+        self.join_new.assert_called_once_with("fixture", "fixture-password")
+        for security in (ENTERPRISE, OWE):
+            with self.subTest(security=security[0]):
+                self.ask_password.reset_mock()
+                self.join_new.reset_mock()
+                self.aps = []
+                self.ap("fixture", security)
+                (row,) = self.rows()
+                calls = self.click(row)
+                self.ask_password.assert_not_called()
+                self.assertEqual(self.join_new.called, security is OWE)
+                self.assertEqual(any("enterprise login" in call for call in calls), security is ENTERPRISE)
+
+    def test_profile_deleted_during_the_listing_keeps_the_others(self):
+        uid = self.profile(2, "fixture", "wpa-psk")
+        self.deleted = ["00000000-0000-4000-8000-000000000001"]
+        self.ap("fixture", WPA2)
+        (row,) = self.rows()
+        self.assertEqual(row["uuid"], uid)
+
+    def test_popup_passes_the_row_id(self):
+        yuck = (check.ROOT / "eww/.config/eww/eww.yuck").read_text(encoding="utf-8")
+        self.assertIn("wifi-menu pick ${net.id} &", yuck)
+
+
+class ClipboardTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.commands = self.tmp / "bin"
+        self.commands.mkdir()
+        self.calls = self.tmp / "calls"
+        self.calls.touch()
+        for name, body in {
+            "cliphist": 'echo "cliphist $*" >> "$CALLS"\ncase "$*" in *store) cat > "$STORED" ;; esac\n',
+            "wofi": 'cat > /dev/null\necho "wofi $*" >> "$CALLS"\n[ -n "$CHOICE" ] || exit 1\necho "$CHOICE"\n',
+            "notify-send": 'echo "notify-send $*" >> "$CALLS"\n',
+        }.items():
+            (self.commands / name).write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+            (self.commands / name).chmod(0o700)
+        self.stored = self.tmp / "stored"
+        self.env.update(PATH=f"{self.commands}:{os.environ['PATH']}", CALLS=str(self.calls),
+                        STORED=str(self.stored))
+
+    def run_script(self, *command, stdin=b"", **env):
+        self.calls.write_text("", encoding="utf-8")
+        result = subprocess.run([BIN / command[0], *command[1:]], env={**self.env, **env}, input=stdin,
+                                capture_output=True, timeout=5, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def test_store_skips_what_password_managers_mark(self):
+        self.assertEqual(self.run_script("cliphist-store", stdin=b"fixture", CLIPBOARD_STATE="sensitive"), [])
+        self.assertFalse(self.stored.exists())
+
+    def test_store_passes_text_and_images_through_unchanged(self):
+        image = b"\x89PNG\r\n\x1a\n\0\xff fixture\n\n"
+        for env in ({"CLIPBOARD_STATE": "data"}, {}):
+            with self.subTest(env=env):
+                self.assertEqual(self.run_script("cliphist-store", stdin=image, **env),
+                                 ["cliphist -max-items 200 store"])
+                self.assertEqual(self.stored.read_bytes(), image)
+
+    @unittest.skipUnless(shutil.which("cliphist"), "cliphist is unavailable")
+    def test_store_with_the_real_cliphist(self):
+        (self.commands / "cliphist").unlink()
+        self.env["CLIPHIST_DB_PATH"] = str(self.tmp / "db")
+        path = subprocess.run(["cliphist", "version"], env=self.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, check=True)
+        self.assertIn(str(self.tmp / "db"), path.stdout)  # never the real history
+        for number in range(203):
+            self.run_script("cliphist-store", stdin=b"fixture %d" % number, CLIPBOARD_STATE="data")
+        self.run_script("cliphist-store", stdin=b"fixture secret", CLIPBOARD_STATE="sensitive")
+        entries = subprocess.run(["cliphist", "list"], env=self.env, capture_output=True, text=True,
+                                 check=True).stdout.splitlines()
+        self.assertEqual(len(entries), 200)
+        self.assertTrue(entries[0].endswith("\tfixture 202"), entries[0])
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is unavailable")
+    def test_wipe_needs_a_confirmation(self):
+        for choice in ("", "Keep history", "wipe"):
+            with self.subTest(choice=choice):
+                self.assertNotIn("cliphist wipe", self.run_script("cliphist-menu", "wipe", CHOICE=choice))
+        calls = self.run_script("cliphist-menu", "wipe", CHOICE="Wipe all history")
+        self.assertEqual(calls[1:], ["cliphist wipe", "notify-send cliphist history cleared"])
+
+    def test_nothing_bypasses_the_wrapper_or_the_confirmation(self):
+        lua = (check.ROOT / check.LUA).read_text(encoding="utf-8")
+        self.assertEqual(lua.count("--watch ~/.local/bin/cliphist-store"), 2)
+        self.assertNotIn("cliphist store", lua)
+        modules = check.read_json(check.ROOT / "waybar/.config/waybar/modules.jsonc")
+        self.assertEqual(modules["custom/cliphist"]["on-click-middle"], "~/.local/bin/cliphist-menu wipe")
+
+
+@unittest.skipUnless(shutil.which("curl"), "curl is unavailable")
+class MediaArtTest(IsolatedTest):
+    """Real curl against a local server."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["PATH"] = os.environ["PATH"]
+        self.media = self.load("media-menu")
+        self.cache = Path(self.media["ART_DIR"])
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        self.requests = requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path.startswith("/redirect"):
+                    self.send_response(302)
+                    self.send_header("Location", "/cover")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                if self.path == "/announced":
+                    self.send_header("Content-Length", str(6 << 20))
+                self.end_headers()
+                try:
+                    for _ in range(6 if self.path in ("/announced", "/unannounced") else 0):
+                        self.wfile.write(bytes(1 << 20))
+                    self.wfile.write(b"cover")
+                except ConnectionError:
+                    pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{server.server_port}"
+
+    def test_plain_http_artwork_is_downloaded_once(self):
+        path = self.media["art"](f"{self.url}/cover[1-3]")
+        self.assertEqual(Path(path).read_bytes(), b"cover")
+        self.assertEqual(self.media["art"](f"{self.url}/cover[1-3]"), path)
+        self.assertEqual(self.requests, ["/cover[1-3]"])
+
+    def test_refused_downloads_leave_nothing_behind(self):
+        for path in ("/announced", "/unannounced", "/redirect"):
+            with self.subTest(path=path):
+                self.assertEqual(self.media["art"](self.url + path), "")
+                self.assertEqual(list(self.cache.iterdir()), [])
+        self.assertNotIn("/cover", self.requests)  # the redirect wasn't followed to plain http
+
+    def test_prune_keeps_artwork_in_use(self):
+        self.media["prune_art"]()  # no cache yet
+        used = Path(self.media["art"](f"{self.url}/used"))
+        old, recent = self.cache / "old", self.cache / "recent"
+        stale, running = self.cache / "stale.part", self.cache / "running.part"
+        now = time.time()
+        for path, age in ((used, 40 * 86400), (old, 31 * 86400), (recent, 29 * 86400), (stale, 120), (running, 2)):
+            path.touch()
+            os.utime(path, (now - age, now - age))
+        self.media["art"](f"{self.url}/used")
+        self.media["prune_art"]()
+        self.assertEqual(set(self.cache.iterdir()), {used, recent, running})

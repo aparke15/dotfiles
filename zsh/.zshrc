@@ -3,6 +3,7 @@
 # --- core opts ---
 setopt autocd extendedglob interactivecomments
 setopt share_history hist_ignore_all_dups hist_reduce_blanks
+setopt hist_ignore_space   # start a command with a space to keep it out of history (tokens, passwords)
 setopt auto_menu complete_in_word always_to_end
 
 HISTFILE=~/.zsh_history

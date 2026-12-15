@@ -806,7 +806,7 @@ session_check() {
   for p in waybar swaync hypridle hyprpaper kanshi xdg-desktop-portal-hyprland; do
     running "$p" && ok "$p running" || fail "$p isn't running"
   done
-  pgrep -f 'wl-paste --type text --watch cliphist' >/dev/null && ok "clipboard history running" \
+  pgrep -f 'wl-paste --type text --watch .*cliphist' >/dev/null && ok "clipboard history running" \
     || fail "clipboard history (wl-paste | cliphist) isn't running"
 
   [[ -d "/usr/lib/modules/$(uname -r)" ]] && ok "running kernel matches installed modules" \

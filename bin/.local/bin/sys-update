@@ -762,6 +762,18 @@ verify() {
 }
 
 # ---------- post-boot health check ----------
+# node and pnpm come from the mise shims: ask with only the PATH the systemd user session has
+check_session_path() {
+  command -v mise >/dev/null || return 0
+  local session_path tool missing=""
+  session_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')"
+  for tool in node pnpm; do
+    env -i HOME="$HOME" PATH="$session_path" "$BASH" -c 'command -v "$1" >/dev/null' _ "$tool" || missing+=" $tool"
+  done
+  [[ -z "$missing" ]] && ok "node and pnpm on the session PATH" \
+    || warn "not on the session PATH:$missing (run mise install, then log out and in)"
+}
+
 # match by command path too: process names are cut to 15 chars (xdg-desktop-portal-hyprland)
 running() { pgrep -x "$1" >/dev/null 2>&1 || pgrep -f "(^|/)$1( |$)" >/dev/null; }
 
@@ -770,6 +782,19 @@ post_check() {
   check_snapshots
   session_check
   note_verified_boot
+}
+
+check_audio() {
+  local sink
+  if ! sink="$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null)"; then
+    fail "no default audio output (pipewire/wireplumber)"
+  elif [[ "$sink" == *'node.name = "auto_null"'* ]]; then   # WirePlumber's fallback when it finds no device
+    fail "no real audio output, only the dummy sink (check: wpctl status, journalctl -k -g snd)"
+  elif [[ "$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)" == *MUTED* ]]; then
+    warn "audio output is muted (press volume up, or: volume-ctl mute)"
+  else
+    ok "audio output available"
+  fi
 }
 
 session_check() {
@@ -793,8 +818,10 @@ session_check() {
   for p in waybar swaync hypridle hyprpaper kanshi xdg-desktop-portal-hyprland; do
     running "$p" && ok "$p running" || fail "$p isn't running"
   done
-  pgrep -f 'wl-paste --type text --watch cliphist' >/dev/null && ok "clipboard history running" \
+  pgrep -f 'wl-paste --type text --watch .*cliphist' >/dev/null && ok "clipboard history running" \
     || fail "clipboard history (wl-paste | cliphist) isn't running"
+
+  check_session_path
 
   [[ -d "/usr/lib/modules/$(uname -r)" ]] && ok "running kernel matches installed modules" \
     || warn "kernel was updated since boot: reboot to finish"
@@ -806,7 +833,7 @@ session_check() {
   [[ -z "$failed" ]] && ok "no failed user services" || fail "failed user services: $failed (systemctl --user status <name>)"
 
   [[ "$(nmcli -t networking connectivity 2>/dev/null)" == full ]] && ok "network connectivity" || warn "no full network connectivity"
-  wpctl inspect @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1 && ok "audio output available" || fail "no default audio output (pipewire/wireplumber)"
+  check_audio
 
   local b bad=""
   for b in /sys/class/power_supply/BAT*; do

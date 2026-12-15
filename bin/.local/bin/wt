@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# git worktrees next to the repo, one per branch, so several agents (or you) can work in parallel.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+usage: wt [list]               list this repo's worktrees
+       wt add <branch> [base]  make ../<repo>-<branch> and print its path
+       wt rm <branch>          remove that branch's worktree, keeping the branch
+
+add checks out the branch if it exists (here or on a remote), and otherwise creates it from base
+(default: the current commit). If the branch already has a worktree, it just prints the path.
+Slashes in the branch become dashes: feat/x in ~/src/api goes to ~/src/api-feat-x.
+
+rm refuses if there are uncommitted changes or untracked files. Ignored files (.env, node_modules)
+are deleted with the folder.
+
+Each worktree gets its own tmux session:  dev-session "$(wt add feat/x)"
+EOF
+}
+
+die() { echo "wt: $1" >&2; exit 1; }
+
+# path of the worktree that has this branch checked out, if any
+worktree_of() {
+  local field path=""
+  while IFS= read -r -d '' field; do
+    case "$field" in
+      "worktree "*) path="${field#worktree }" ;;
+      "branch refs/heads/$1") printf '%s\n' "$path"; return ;;
+    esac
+  done < <(git worktree list --porcelain -z)
+}
+
+add() {
+  local branch="$1" base="${2:-HEAD}" main path
+  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "not a valid branch name: $branch"
+  path="$(worktree_of "$branch")"
+  if [[ -z "$path" ]]; then
+    # name it after the main worktree (always listed first), wherever this is run from
+    IFS= read -r -d '' main < <(git worktree list --porcelain -z)
+    path="${main#worktree }-${branch//\//-}"
+    # git's own messages go to stderr, so stdout is only the path
+    if git show-ref --verify --quiet "refs/heads/$branch" ||
+      [[ -n "$(git for-each-ref "refs/remotes/*/$branch")" ]]; then
+      [[ -z "${2:-}" ]] || die "$branch already exists, so it can't start from $base"
+      git worktree add -- "$path" "$branch" >&2
+    else
+      # --no-track: from origin/main, the new branch shouldn't push to or pull from main
+      git worktree add --no-track -b "$branch" -- "$path" "$base" >&2
+    fi
+  fi
+  printf '%s\n' "$path"
+}
+
+remove() {
+  local path
+  path="$(worktree_of "$1")"
+  [[ -n "$path" ]] || die "no worktree has $1 checked out"
+  [[ "$PWD/" != "$path"/* ]] || die "you're in $path: leave it first"
+  git worktree remove -- "$path"
+  echo "removed $path (the branch $1 is still there)"
+}
+
+case "${1:-list}" in
+  -h | --help) usage; exit 0 ;;
+esac
+git rev-parse --git-dir >/dev/null 2>&1 || die "not in a git repo"
+
+case "${1:-list}:$#" in
+  list:[01]) git worktree list ;;
+  add:[23]) add "${@:2}" ;;
+  rm:2) remove "$2" ;;
+  *) usage >&2; exit 2 ;;
+esac

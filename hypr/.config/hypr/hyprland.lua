@@ -26,13 +26,21 @@ hl.env("GTK_THEME", "Gruvbox-Yellow-Dark-Compact-Medium") -- you can switch late
 hl.env("GTK_ICON_THEME", "Gruvbox-Plus-Dark")
 hl.env("XCURSOR_THEME", "phinger-cursors-gruvbox-material")
 hl.env("XCURSOR_SIZE", "24")
--- greetd starts Hyprland without the shell's PATH, so add ~/.local/bin for binds and
--- everything Hyprland launches (guarded: hyprctl reload re-runs this file)
-local home     = os.getenv("HOME")
-local user_bin = home .. "/.local/bin"
-if not string.find(":" .. os.getenv("PATH") .. ":", ":" .. user_bin .. ":", 1, true) then
-    hl.env("PATH", user_bin .. ":" .. os.getenv("PATH"))
+-- greetd starts Hyprland without the shell's PATH, so add ~/.local/bin, the mise shims (node, pnpm)
+-- and pnpm's global binaries for binds and everything Hyprland launches. keep in step with
+-- ~/.zshenv and environment.d (only what's missing: hyprctl reload re-runs this file)
+local home = os.getenv("HOME")
+local pnpm_home = home .. "/.local/share/pnpm"
+local path = os.getenv("PATH")
+local function on_path(dir) return string.find(":" .. path .. ":", ":" .. dir .. ":", 1, true) end
+for _, dir in ipairs({ home .. "/.local/share/mise/shims", home .. "/.local/bin" }) do
+    if not on_path(dir) then path = dir .. ":" .. path end
 end
+for _, dir in ipairs({ pnpm_home .. "/bin", pnpm_home }) do
+    if not on_path(dir) then path = path .. ":" .. dir end
+end
+hl.env("PATH", path)
+hl.env("PNPM_HOME", pnpm_home)
 -- ssh-agent: point at the systemd user ssh-agent.socket (guarded: XDG_RUNTIME_DIR may be unset)
 local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
 if runtime_dir and runtime_dir ~= "" then

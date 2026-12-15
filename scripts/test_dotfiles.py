@@ -2,11 +2,14 @@
 
 import json
 import os
+import pty
+import re
 import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -255,6 +258,27 @@ class SysUpdateTest(SysUpdateCase):
         result = self.verify("check_pacnew", "", 0)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("sudo DIFFPROG='nvim -d' pacdiff", result.stdout)
+
+
+class SessionPathTest(SysUpdateCase):
+    def check(self, tools):
+        self.mock_command("mise", "exit 0\n")
+        tool_dir = self.tmp / "shims"
+        tool_dir.mkdir()
+        for tool in tools:
+            (tool_dir / tool).write_text("#!/bin/sh\n", encoding="utf-8")
+            (tool_dir / tool).chmod(0o700)
+        self.mock_command("systemctl", f"printf '%s\\n' LANG=C 'PATH={tool_dir}'\n")
+        return subprocess.run(
+            [self.bash, "--noprofile", "--norc", "-c",
+             'source "$1" watchlist >/dev/null || exit\ncheck_session_path', "fixture", BIN / "sys-update"],
+            env=self.env, capture_output=True, text=True, timeout=5, check=False).stdout
+
+    def test_tools_on_the_session_path(self):
+        self.assertIn("node and pnpm on the session PATH", self.check(["node", "pnpm"]))
+
+    def test_names_the_missing_tool(self):
+        self.assertIn("not on the session PATH: pnpm ", self.check(["node"]))
 
 
 class SnapshotTest(SysUpdateCase):
@@ -544,3 +568,129 @@ class BootBackupTest(IsolatedTest):
         self.assertIn("\nWhen = PreTransaction\n", text)
         self.assertNotIn("\nAbortOnFail", text)
         self.assertTrue(os.access(check.ROOT / "system/usr/local/bin/boot-backup", os.X_OK))
+
+
+@unittest.skipUnless(shutil.which("zsh"), "zsh is unavailable")
+class ShellTest(IsolatedTest):
+    """zsh startup files as agents, scripts, GUI apps and a person at a prompt see them."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = Path(self.env["HOME"])
+        for name in (".zshenv", ".zshrc"):
+            (self.home / name).symlink_to(check.ROOT / "zsh" / name)
+        local_bin = self.home / ".local/bin"
+        local_bin.mkdir(parents=True)
+        (local_bin / "tty-editor").symlink_to(BIN / "tty-editor")
+        self.commands = self.tmp / "bin"
+        self.commands.mkdir()
+        self.calls = self.tmp / "code-calls"
+        self.command("zoxide", "echo 'z() { builtin cd \"$HOME/jumped\"; }'")
+        self.command("mise", "echo 'path=(/activated ${path:#*/mise/shims})'")
+        self.command("code", f'echo "$*" >> "{self.calls}"')
+        (self.home / "jumped").mkdir()
+        self.env.update(PATH=f"{self.commands}:/usr/bin:/bin", WAYLAND_DISPLAY="wayland-fixture",
+                        TERM="xterm", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.com",
+                        GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.com")
+
+    def command(self, name, body):
+        (self.commands / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (self.commands / name).chmod(0o700)
+
+    def zsh(self, *args, **env):
+        return subprocess.run(["zsh", *args], cwd=self.home, env={**self.env, **env}, text=True,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=False)
+
+    def terminal(self, command, *argv, **env):
+        """run a command in a shell on a real pseudo-terminal; returns what it wrote to $OUT"""
+        out = self.tmp / "out"
+        out.unlink(missing_ok=True)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.home)
+            os.execvpe("zsh", ["zsh", *argv], {**self.env, "OUT": str(out), **env})
+        try:
+            if not argv:
+                os.write(fd, f"{command}\nexit\n".encode())
+            deadline = time.monotonic() + 20
+            os.set_blocking(fd, False)
+            while os.waitpid(pid, os.WNOHANG) == (0, 0):
+                if time.monotonic() > deadline:
+                    os.kill(pid, 9)
+                    os.waitpid(pid, 0)
+                    self.fail("the terminal shell did not exit")
+                try:
+                    os.read(fd, 65536)
+                except OSError:
+                    pass
+                time.sleep(0.02)
+        finally:
+            os.close(fd)
+        return out.read_text(encoding="utf-8") if out.exists() else ""
+
+    def test_cd_fails_on_a_missing_folder_without_a_prompt(self):
+        script = "cd definitely-not-here; print rc=$?; pwd"
+        # how Claude Code and Codex read the aliases, then how a script or VS Code starts zsh
+        for args in (["-lc", f'source "$HOME/.zshrc" </dev/null; eval {script!r}'],
+                     ["-ic", script], ["-ilc", script]):
+            with self.subTest(args=args):
+                self.assertEqual(self.zsh(*args).stdout.split(), ["rc=1", str(self.home)])
+        self.assertEqual(self.terminal("", "-ic", f"{{ {script}; }} > $OUT").split(),
+                         ["rc=1", str(self.home)])
+
+    def test_aliases_stay_out_of_agent_shells(self):
+        names = {"cd", "ls", "cat", "rg", "g", "gp", "v"}
+        listed = self.zsh("-lc", 'source "$HOME/.zshrc" </dev/null; alias').stdout
+        self.assertFalse(names & {line.split("=")[0] for line in listed.splitlines()})
+        self.assertNotIn("cd=", self.terminal("alias > $OUT", CLAUDECODE="1"))
+
+    def test_prompt_keeps_aliases_jumping_cd_and_mise_activation(self):
+        out = self.terminal("alias > $OUT; cd definitely-not-here; { pwd; print $PATH } >> $OUT")
+        for alias in ("cd=z", "g=git", "cat='bat -pp'"):
+            self.assertIn(alias, out.splitlines())
+        pwd, path = out.splitlines()[-2:]
+        self.assertEqual(pwd, str(self.home / "jumped"))
+        self.assertEqual(path.split(":")[0], "/activated")
+        self.assertNotIn("mise/shims", path)
+
+    def test_commit_without_a_terminal_does_not_open_an_editor(self):
+        result = self.zsh("-c", "git init -q r && cd r && git commit --allow-empty")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tty-editor: no terminal", result.stderr)
+        result = self.zsh("-c", "cd r && git commit -q --allow-empty -m kept"
+                          " && git commit -q --allow-empty --amend && git log --format=%s")
+        self.assertEqual(result.stdout, "kept\n", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_gui_app_environment_does_not_break_editors_in_its_terminals(self):
+        # what VS Code does: read the environment without a terminal, then open terminals with it
+        lines = self.zsh("-ilc", "env").stdout.splitlines()
+        leaked = dict(line.split("=", 1) for line in lines if re.match(r"(VISUAL|EDITOR|GIT_EDITOR)=", line))
+        self.assertEqual(leaked["VISUAL"], str(self.home / ".local/bin/tty-editor"))
+        self.assertNotIn("GIT_EDITOR", leaked)
+        self.assertEqual(self.terminal("print $VISUAL > $OUT", **leaked), "code --wait\n")
+        # a shell that doesn't read .zshenv (bash) keeps the value, and it still opens the editor
+        self.terminal("", "-fc", "$VISUAL message", **leaked)
+        self.assertEqual(self.calls.read_text(encoding="utf-8"), "--wait message\n")
+
+    def test_path_without_a_prompt_has_shims_and_no_duplicates(self):
+        share = self.home / ".local/share"
+        expected = [str(self.home / ".local/bin"), str(share / "mise/shims"), str(self.commands),
+                    "/usr/bin", "/bin", str(share / "pnpm/bin"), str(share / "pnpm")]
+        for args in (["-c", "print $PATH"], ["-c", "zsh -c 'zsh -c env'"]):
+            with self.subTest(args=args):
+                out = self.zsh(*args).stdout
+                path = re.search(r"^(?:PATH=)?(/.*/pnpm)$", out, re.MULTILINE)[1]
+                self.assertEqual(path.split(":"), expected)
+        # a shell inside an activated one: shims win again, the project's version follows the folder
+        nested = self.zsh("-c", "print $PATH", PATH=":".join(["/activated", *expected])).stdout.strip()
+        self.assertEqual(nested.split(":"), [*expected[:2], "/activated", *expected[2:]])
+
+    def test_session_files_agree_on_path(self):
+        shared = ("/.local/bin", "/.local/share/mise/shims", "/.local/share/pnpm")
+        for name in ("environment/.config/environment.d/10-session.conf", check.LUA):
+            text = (check.ROOT / name).read_text(encoding="utf-8")
+            for folder in shared:
+                with self.subTest(file=name, folder=folder):
+                    self.assertIn(folder, text)

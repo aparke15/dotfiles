@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# the editor for programs that have no terminal of their own (agents, scripts, git hooks).
+# ~/.zshenv makes it $VISUAL/$EDITOR in shells started without a terminal.
+#
+# it decides when it runs, not when the shell started, so the value is safe to inherit: GUI apps
+# such as VS Code copy their environment from a shell without a terminal, and their integrated
+# terminals must still open a real editor.
+#   terminal on stdin, stdout or stderr -> a person is there: the usual editor
+#   none -> leave the file as it is, like GIT_EDITOR=true, instead of blocking on a window
+set -euo pipefail
+
+if [[ ! -t 0 && ! -t 1 && ! -t 2 ]]; then
+  echo "tty-editor: no terminal, leaving unchanged: $*" >&2
+  exit 0
+fi
+
+# same choice as ~/.zshenv
+if [[ -z "${SSH_CONNECTION:-}" && -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && command -v code >/dev/null; then
+  exec code --wait "$@"
+fi
+for e in nvim vim nano vi; do
+  if command -v "$e" >/dev/null; then exec "$e" "$@"; fi
+done
+echo "tty-editor: no editor found" >&2
+exit 1

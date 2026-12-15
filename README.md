@@ -624,7 +624,9 @@ format: one update left the session on a default config. It walks through:
 
 The health check (`sys-update check`, runnable any time) confirms:
 
-- Hyprland has no config errors, and **your** keybinds are loaded (not a fallback config).
+- `hyprland.lua` is valid, Hyprland reports no errors and is running the version on disk, and
+  **your** keybinds are loaded (not a fallback config). A `git pull` can leave Hyprland on the old
+  config with a red "cannot open hyprland.lua" banner: `hyprctl reload config-only` fixes that.
 - Hyprspace is loaded.
 - waybar, swaync, hypridle, hyprpaper, kanshi, the portal and clipboard history are running.
 - The running kernel matches the installed modules, and no system or user services have failed.
@@ -795,7 +797,9 @@ the `hl.plugin.load(...)` line and follow the
 
 - Open a terminal with `SUPER + Return`. If that doesn't work, Hyprland's default terminal bind
   is usually `SUPER + Q`.
-- Run `sys-update check` and `hyprctl configerrors`.
+- Run `sys-update check`. `hyprctl configerrors` alone can miss errors, because any later
+  `hyprctl dispatch` (opening a bar popup, for example) empties its list. Run
+  `hyprctl reload config-only` right before it to get them back.
 - Check the config against the installed Hyprland: `Hyprland --verify-config -c ~/.config/hypr/hyprland.lua`.
   Lines about `plugin.overview` keys are expected in verify mode.
 - Hyprland's own log: `$XDG_RUNTIME_DIR/hypr/*/hyprland.log`.

@@ -364,3 +364,7 @@ hl.define_submap("keybinds", function()
     hl.bind("Escape",        exec("~/.local/bin/keybinds-menu close"))
     hl.bind("SUPER + slash", exec("~/.local/bin/keybinds-menu close"))
 end)
+
+-- keep this last: sys-update check reads it to tell whether this file loaded to the end, and whether
+-- it has changed since. a global, so hyprctl repl can see it
+config_loaded_at = os.time()

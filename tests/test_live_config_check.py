@@ -89,6 +89,7 @@ esac
         passed, output = self.check("cannot open /fixture/hyprland.lua\n")
         self.assertFalse(passed)
         self.assertIn("cannot open /fixture/hyprland.lua", output)
+        self.assertIn("hyprctl reload config-only", output)
 
     def test_failed_query_is_not_a_pass(self):
         passed, output = self.check("", ERRORS_STATUS="4")

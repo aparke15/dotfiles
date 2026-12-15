@@ -824,7 +824,8 @@ check_live_config() {
   errs="$(hyprctl configerrors 2>&1)" || status=$?
   errs="$(grep -v '^[[:space:]]*$' <<<"$errs" || true)"
   if (( status )); then config_failed "couldn't ask Hyprland for its config errors" "$status" "$errs"; return; fi
-  if [[ -n "$errs" ]]; then fail "Hyprland config errors:"; say "$errs" | sed 's/^/          /'; return; fi
+  # a reload also clears errors that aren't the config's: a mistyped hyprctl dispatch is listed here too
+  if [[ -n "$errs" ]]; then fail "Hyprland config errors ($reload):"; say "$errs" | sed 's/^/          /'; return; fi
 
   # after configerrors, because repl empties the list too
   loaded="$(hyprctl repl 'return config_loaded_at' 2>/dev/null)" || loaded=""

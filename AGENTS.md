@@ -9,7 +9,7 @@ changing, and update it and [CHEATSHEET.md](CHEATSHEET.md) when the behaviour th
 - Each top-level folder listed in `scripts/stow.sh` is a stow package mirroring `$HOME`. Add new
   packages to that list.
 - `system/` mirrors `/` and is copied there by `scripts/system-setup.sh`.
-- `specs/` (design notes), `ssh/` (a template `bootstrap.sh` copies) and `tests/` aren't installed.
+- The other folders aren't stowed: `specs/` is design notes, `ssh/` a template `bootstrap.sh` copies.
 
 ## Where it runs
 

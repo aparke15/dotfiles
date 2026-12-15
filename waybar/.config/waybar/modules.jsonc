@@ -168,13 +168,13 @@
     "on-click": "~/.local/bin/power-menu toggle"
   },
 
-  // left: pick from history | right: delete one entry | middle: wipe all
+  // left: pick from history | right: delete one entry | middle: wipe all (asks first)
   "custom/cliphist": {
     "format": "",
     "tooltip": true,
     "tooltip-format": "Clipboard history\nleft: pick · right: delete entry · middle: wipe all",
     "on-click": "~/.local/bin/cliphist-menu pick",
     "on-click-right": "~/.local/bin/cliphist-menu delete",
-    "on-click-middle": "bash -lc 'cliphist wipe && notify-send cliphist \"history cleared\"'"
+    "on-click-middle": "~/.local/bin/cliphist-menu wipe"
   }
 }

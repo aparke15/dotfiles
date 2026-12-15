@@ -50,7 +50,7 @@ ITEMS = {
                                              "on-click-right": "Do not disturb on / off"}),
     "custom/cliphist": ("Clipboard", "󰅌", {"on-click": "Pick from history",
                                            "on-click-right": "Delete an entry",
-                                           "on-click-middle": "Wipe history"}),
+                                           "on-click-middle": "Wipe history (asks first)"}),
     "pulseaudio": ("Volume", "󰕾", {"on-click": "Sound menu", "on-click-right": "Mute",
                                    "on-click-middle": "Mute microphone"}),
     "network": ("Wi-Fi", "󰖩", {"on-click": "Wi-Fi menu", "on-click-right": "Connection editor"}),

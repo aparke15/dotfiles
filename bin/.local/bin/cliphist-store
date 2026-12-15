@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# clipboard history writer, run by `wl-paste --watch` for every copy (hyprland.lua), text or image.
+# wl-paste sets CLIPBOARD_STATE=sensitive when the copy carries x-kde-passwordManagerHint, which is
+# how password managers mark secrets. A token copied from a terminal or a web page has no such mark
+# and is stored like anything else: remove it with `cliphist-menu delete`.
+[[ "${CLIPBOARD_STATE:-}" == sensitive ]] && exit 0
+exec cliphist -max-items 200 store   # older entries are dropped

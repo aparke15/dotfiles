@@ -1,5 +1,6 @@
 """Offline regression fixtures for the desktop scripts and config checker."""
 
+import http.server
 import json
 import os
 import runpy
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -743,3 +746,138 @@ else:
     def test_popup_passes_the_row_id(self):
         yuck = (check.ROOT / "eww/.config/eww/eww.yuck").read_text(encoding="utf-8")
         self.assertIn("wifi-menu pick ${net.id} &", yuck)
+
+
+class ClipboardTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.commands = self.tmp / "bin"
+        self.commands.mkdir()
+        self.calls = self.tmp / "calls"
+        self.calls.touch()
+        for name, body in {
+            "cliphist": 'echo "cliphist $*" >> "$CALLS"\ncase "$*" in *store) cat > "$STORED" ;; esac\n',
+            "wofi": 'cat > /dev/null\necho "wofi $*" >> "$CALLS"\n[ -n "$CHOICE" ] || exit 1\necho "$CHOICE"\n',
+            "notify-send": 'echo "notify-send $*" >> "$CALLS"\n',
+        }.items():
+            (self.commands / name).write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+            (self.commands / name).chmod(0o700)
+        self.stored = self.tmp / "stored"
+        self.env.update(PATH=f"{self.commands}:{os.environ['PATH']}", CALLS=str(self.calls),
+                        STORED=str(self.stored))
+
+    def run_script(self, *command, stdin=b"", **env):
+        self.calls.write_text("", encoding="utf-8")
+        result = subprocess.run([BIN / command[0], *command[1:]], env={**self.env, **env}, input=stdin,
+                                capture_output=True, timeout=5, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def test_store_skips_what_password_managers_mark(self):
+        self.assertEqual(self.run_script("cliphist-store", stdin=b"fixture", CLIPBOARD_STATE="sensitive"), [])
+        self.assertFalse(self.stored.exists())
+
+    def test_store_passes_text_and_images_through_unchanged(self):
+        image = b"\x89PNG\r\n\x1a\n\0\xff fixture\n\n"
+        for env in ({"CLIPBOARD_STATE": "data"}, {}):
+            with self.subTest(env=env):
+                self.assertEqual(self.run_script("cliphist-store", stdin=image, **env),
+                                 ["cliphist -max-items 200 store"])
+                self.assertEqual(self.stored.read_bytes(), image)
+
+    @unittest.skipUnless(shutil.which("cliphist"), "cliphist is unavailable")
+    def test_store_with_the_real_cliphist(self):
+        (self.commands / "cliphist").unlink()
+        self.env["CLIPHIST_DB_PATH"] = str(self.tmp / "db")
+        path = subprocess.run(["cliphist", "version"], env=self.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, check=True)
+        self.assertIn(str(self.tmp / "db"), path.stdout)  # never the real history
+        for number in range(203):
+            self.run_script("cliphist-store", stdin=b"fixture %d" % number, CLIPBOARD_STATE="data")
+        self.run_script("cliphist-store", stdin=b"fixture secret", CLIPBOARD_STATE="sensitive")
+        entries = subprocess.run(["cliphist", "list"], env=self.env, capture_output=True, text=True,
+                                 check=True).stdout.splitlines()
+        self.assertEqual(len(entries), 200)
+        self.assertTrue(entries[0].endswith("\tfixture 202"), entries[0])
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is unavailable")
+    def test_wipe_needs_a_confirmation(self):
+        for choice in ("", "Keep history", "wipe"):
+            with self.subTest(choice=choice):
+                self.assertNotIn("cliphist wipe", self.run_script("cliphist-menu", "wipe", CHOICE=choice))
+        calls = self.run_script("cliphist-menu", "wipe", CHOICE="Wipe all history")
+        self.assertEqual(calls[1:], ["cliphist wipe", "notify-send cliphist history cleared"])
+
+    def test_nothing_bypasses_the_wrapper_or_the_confirmation(self):
+        lua = (check.ROOT / check.LUA).read_text(encoding="utf-8")
+        self.assertEqual(lua.count("--watch ~/.local/bin/cliphist-store"), 2)
+        self.assertNotIn("cliphist store", lua)
+        modules = check.read_json(check.ROOT / "waybar/.config/waybar/modules.jsonc")
+        self.assertEqual(modules["custom/cliphist"]["on-click-middle"], "~/.local/bin/cliphist-menu wipe")
+
+
+@unittest.skipUnless(shutil.which("curl"), "curl is unavailable")
+class MediaArtTest(IsolatedTest):
+    """Real curl against a local server."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["PATH"] = os.environ["PATH"]
+        self.media = self.load("media-menu")
+        self.cache = Path(self.media["ART_DIR"])
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        self.requests = requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path.startswith("/redirect"):
+                    self.send_response(302)
+                    self.send_header("Location", "/cover")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                if self.path == "/announced":
+                    self.send_header("Content-Length", str(6 << 20))
+                self.end_headers()
+                try:
+                    for _ in range(6 if self.path in ("/announced", "/unannounced") else 0):
+                        self.wfile.write(bytes(1 << 20))
+                    self.wfile.write(b"cover")
+                except ConnectionError:
+                    pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{server.server_port}"
+
+    def test_plain_http_artwork_is_downloaded_once(self):
+        path = self.media["art"](f"{self.url}/cover[1-3]")
+        self.assertEqual(Path(path).read_bytes(), b"cover")
+        self.assertEqual(self.media["art"](f"{self.url}/cover[1-3]"), path)
+        self.assertEqual(self.requests, ["/cover[1-3]"])
+
+    def test_refused_downloads_leave_nothing_behind(self):
+        for path in ("/announced", "/unannounced", "/redirect"):
+            with self.subTest(path=path):
+                self.assertEqual(self.media["art"](self.url + path), "")
+                self.assertEqual(list(self.cache.iterdir()), [])
+        self.assertNotIn("/cover", self.requests)  # the redirect wasn't followed to plain http
+
+    def test_prune_keeps_artwork_in_use(self):
+        self.media["prune_art"]()  # no cache yet
+        used = Path(self.media["art"](f"{self.url}/used"))
+        old, recent = self.cache / "old", self.cache / "recent"
+        stale, running = self.cache / "stale.part", self.cache / "running.part"
+        now = time.time()
+        for path, age in ((used, 40 * 86400), (old, 31 * 86400), (recent, 29 * 86400), (stale, 120), (running, 2)):
+            path.touch()
+            os.utime(path, (now - age, now - age))
+        self.media["art"](f"{self.url}/used")
+        self.media["prune_art"]()
+        self.assertEqual(set(self.cache.iterdir()), {used, recent, running})

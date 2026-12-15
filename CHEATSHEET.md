@@ -86,7 +86,7 @@ Hover any module for details.
 | updates (number) | pending updates, last health check, update button | | | |
 | workspaces | switch | | | previous / next workspace on that screen |
 | bell | notification panel | do not disturb | | |
-| clipboard | pick from history | delete one entry | **wipe history** | |
+| clipboard | pick from history | delete one entry | **wipe history** (asks first) | |
 | volume | sound menu: sliders, output/input devices, per-app volume | mute | mute mic | volume |
 | wifi | wifi menu: on/off, networks, click to join | connection editor | | |
 | battery | battery menu: both batteries, charge limit, power profile | | | |

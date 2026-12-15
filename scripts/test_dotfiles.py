@@ -644,6 +644,8 @@ class BootBackupTest(IsolatedTest):
         # rsync may not be installed, and the real one needs root for -X. Copy with cp instead.
         (commands / "rsync").write_text('#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\n'
                                         '[ -z "$RSYNC_FAILS" ] || exit 23\nexec cp -a "$1." "$2"\n', encoding="utf-8")
+        # the real one flushes the whole disk, which can take longer than the timeout in CI
+        (commands / "sync").write_text("#!/bin/sh\n", encoding="utf-8")
         # --mountpoint asks if it's mounted, --tab-file if fstab has it.
         (commands / "findmnt").write_text('#!/bin/sh\ncase "$*" in *--mountpoint*) [ -z "$UNMOUNTED" ] ;; esac\n',
                                           encoding="utf-8")

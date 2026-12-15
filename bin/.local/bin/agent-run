@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# run a coding agent (or any command) with a memory cap, so a runaway build hits the cap instead of
+# taking the desktop down or leaving earlyoom to pick a victim.
+set -euo pipefail
+
+# for 32 GiB of RAM: two capped agents still leave room for the desktop. swap is capped too, because
+# zram swap is RAM, and filling it is half of what makes earlyoom start killing (under 5% free RAM
+# and 10% free swap).
+MEM=12G
+SWAP=2G
+CPU=50   # half of the default weight: only matters when the CPU is contended
+
+usage() {
+  cat <<EOF
+usage: agent-run [--mem SIZE] [--] <command> [args...]
+  e.g. agent-run claude
+       agent-run --mem 6G -- pnpm build
+
+Runs the command in its own systemd scope, in this terminal and folder, and exits with its status.
+
+  --mem SIZE   memory cap for the command and everything it starts (default $MEM, plus $SWAP of swap)
+  -h, --help   show this
+
+Over the cap, the kernel kills a process in the scope, usually the biggest (the compiler, not the
+agent), and the rest carries on. It isn't a sandbox: it limits memory and CPU share, not access.
+See what's running with: systemctl --user status 'agent-*.scope'
+EOF
+}
+
+die() { echo "agent-run: $1" >&2; exit "${2:-1}"; }
+
+while (($#)); do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --mem) [[ -n "${2:-}" ]] || die "--mem needs a size, like 6G" 2; MEM="$2"; shift 2 ;;
+    --mem=?*) MEM="${1#*=}"; shift ;;
+    --) shift; break ;;
+    -*) usage >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+(($#)) || { usage >&2; exit 2; }
+command -v systemd-run >/dev/null || die "systemd-run isn't available"
+command -v -- "$1" >/dev/null || die "command not found: $1" 127
+
+# --scope runs the command as our own process rather than a service, so it keeps the terminal,
+# environment and exit status. OOMPolicy=continue: otherwise systemd stops the whole scope when the
+# kernel kills one process in it.
+exec systemd-run --user --scope --quiet --collect --expand-environment=no \
+  --unit="agent-$$-$(date +%s)" --description="agent-run: ${1##*/}" \
+  -p MemoryMax="$MEM" -p MemorySwapMax="$SWAP" -p CPUWeight="$CPU" -p OOMPolicy=continue \
+  -- "$@"

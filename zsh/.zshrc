@@ -68,6 +68,13 @@ export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
 export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border'
 export FZF_CTRL_T_OPTS='--preview "bat --style=numbers --color=always --line-range=:300 {} 2>/dev/null"'
 
+# --- atuin: searchable history on Ctrl+R (replaces fzf's, so it has to come after it) ---
+if (( $+commands[atuin] )); then
+  export ATUIN_CONFIG_DIR="$HOME/.config/atuin"   # newer versions prefer ~/.atuin/config.toml
+  ZSH_AUTOSUGGEST_STRATEGY=(history)              # atuin adds itself in front. keep zsh's as a fallback
+  eval "$(atuin init zsh)"
+fi
+
 # --- aliases ---
 # git (lightweight replacement for oh-my-zsh git plugin)
 alias g='git'

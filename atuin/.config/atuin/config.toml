@@ -1,0 +1,11 @@
+# atuin: searchable shell history. local only: nothing is sent anywhere.
+# ~/.zshrc points ATUIN_CONFIG_DIR here. without that, newer versions prefer ~/.atuin/config.toml.
+
+auto_sync = false
+update_check = false     # updates come from sys-update
+
+bind_up_arrow = false    # Up stays zsh's prefix search. Ctrl+R opens atuin
+enter_accept = false     # Enter puts the command on the prompt to edit, like fzf does
+
+[sync]
+mode = "off"

@@ -13,6 +13,7 @@ whose contents mirror `$HOME`. The exception is `system/`, which is copied into 
 - [How the desktop fits together](#how-the-desktop-fits-together)
 - [Shell](#shell)
 - [Containers and local services](#containers-and-local-services)
+- [Coding agents](#coding-agents)
 - [Updating: `sys-update`](#updating-sys-update)
 - [System config (`system/`)](#system-config-system)
 - [Native builds](#native-builds)
@@ -50,7 +51,7 @@ Each can also be run on its own:
 | Script | Does |
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
-| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`; uses `pacman -S --needed`, never `-Syu`) |
+| `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`, `atuin`) and [tools for coding agents](#coding-agents); uses `pacman -S --needed`, never `-Syu` |
 | `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP, zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
@@ -87,6 +88,7 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 | `kanshi` | `~/.config/kanshi/config` | monitor profiles: `undocked` (laptop at 1.25x) and `office` (DP-5 + laptop) |
 | `zsh` | `~/.zshrc`, `~/.zshenv`, `~/.config/starship.toml` | see [Shell](#shell) |
 | `mise` | `~/.config/mise/config.toml` | Node (`lts`) and pnpm (`latest`), reads `.nvmrc`, `.node-version`, `.python-version`, `mise.toml` |
+| `atuin` | `~/.config/atuin/config.toml` | searchable shell history on `Ctrl + R`, local only (no sync, no update checks) |
 | `podman` | `~/.config/containers/containers.conf`, `~/.config/distrobox/distrobox.ini` | rootless Podman defaults and an Ubuntu 24.04 box template |
 | `ccache` | `~/.config/ccache/ccache.conf` | compressed 5 GB compiler cache |
 | `pacman` | `~/.config/pacman/makepkg.conf` | enables ccache and parallel make jobs for AUR builds |
@@ -147,6 +149,8 @@ Scripts in `bin/.local/bin/`:
 | `wofi-toggle` | `SUPER + D` | opens the app launcher, or closes it if open |
 | `scratch-term` | `SUPER + SHIFT + Return` | shows or hides the persistent terminal: kitty in the scratchpad, attached to the tmux session `main` |
 | `dev-session` | you, tmux `prefix + f` | fzf project switcher: one tmux session per project |
+| `wt` | you, agents | one git worktree per branch, next to the repo: [Coding agents](#coding-agents) |
+| `agent-run` | you | runs a command with a memory cap: [Coding agents](#coding-agents) |
 | `cliphist-menu` | `SUPER + V`, waybar clipboard module | `pick` copies a clipboard history entry, `delete` removes one; cancelling with `Esc` changes nothing |
 | `bar-menu` | login, kanshi, quick settings | builds waybar's config per screen size from `layouts.json`, starts/reloads waybar, runs the Taskbar options window |
 | `bar-popup` | waybar clicks | opens an eww popup under the clicked bar module, closes it on outside click / `Esc` |
@@ -429,8 +433,12 @@ graphical session, otherwise nvim/vim/nano on a TTY or over SSH).
   `direnv allow` (e.g., loading `.env` / `.envrc.local` or activating a project virtualenv) and
   unloads them on leaving the directory.
 - **Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `github-cli`
-  (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, and `hyperfine` (with a note for
-  optional `atuin`), then stows their Gruvbox configs.
+  (`gh`), `btop`, `xh`, `go-yq` (`yq`), `shellcheck`, `tokei`, `hyperfine`, `atuin` and the
+  [tools for coding agents](#coding-agents), then stows their configs.
+- **atuin** takes over `Ctrl + R` when it's installed; otherwise fzf keeps it. It records the folder
+  and exit code of each command in `~/.atuin` and sends nothing anywhere. Its built-in filter skips
+  commands containing common token formats (AWS, GitHub, Slack, Stripe), but not every secret: start
+  a command with a space to keep it out. Run `atuin import zsh` once to bring in existing history.
 - Aliases and fzf keys are in the [cheat sheet](CHEATSHEET.md#shell).
 
 ## Containers and local services
@@ -500,6 +508,37 @@ under `~/boxes` is kept on disk.
 `podman image prune --filter "until=168h"` to remove dangling images older than a week.
 `podman system prune --filter "until=168h"` also clears unused resources such as stopped
 containers, which can include a stopped Distrobox. Review the confirmation before proceeding.
+
+## Coding agents
+
+`./scripts/dev-setup.sh` installs what agents use: `bubblewrap` and `socat` (Claude Code's sandbox),
+`just`, `ast-grep`, `gitleaks`, `git-absorb`, `actionlint` and `shfmt`. In this repo, `just` lists the
+common commands.
+
+**Parallel work** (`wt`): `wt add feat/x` makes a worktree in `../<repo>-feat-x` and prints its path,
+`wt` lists them, and `wt rm feat/x` removes one but keeps the branch. `dev-session` names sessions
+after folders, so `dev-session "$(wt add feat/x)"` opens it in its own tmux session.
+
+**Memory cap** (`agent-run`): `agent-run claude` limits the agent and everything it starts to 12 GiB of
+RAM and 2 GiB of swap, with half the usual CPU share when the CPU is busy. Over the cap, the kernel
+kills a process inside it, usually the runaway compiler, and the agent carries on. That should happen
+well before earlyoom has to act on the whole system. Use `--mem 6G` for another size.
+
+**Claude Code settings**: `claude/settings.example.json` is a starting point to merge by hand into
+`~/.claude/settings.json`. It isn't stowed, because Claude Code writes to that file itself. Add its
+entries to the lists you already have.
+
+- `permissions.deny` stops Claude's own file tools, and shell commands it recognises such as `cat`,
+  from reading SSH and GPG keys, saved window sessions and `.env` files. It also stops edits to them.
+- Deny rules alone **don't** stop a script that opens the file itself, or a command that never names
+  it (`grep -r`). The sandbox does: it applies the same rules to every process a command starts. It
+  also limits writes to the project folder and asks about new network hosts.
+- `failIfUnavailable` makes Claude Code refuse to start if the sandbox can't, instead of quietly
+  running without it. The `ask` rule prompts when Claude wants to rerun a command outside the sandbox.
+- Not covered: hooks and MCP servers, commands you approve outside the sandbox, secrets in environment
+  variables, other credentials (npm, `gh`), and `.env` names not on the list (`.env.staging`). The
+  docs say the sandbox [isn't a security boundary](https://code.claude.com/docs/en/sandboxing): use a
+  container or VM for code you don't trust.
 
 ## Updating: `sys-update`
 

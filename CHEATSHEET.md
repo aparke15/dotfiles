@@ -130,7 +130,7 @@ The session name at the top left turns orange while tmux waits for that key.
 
 | Type | Gets |
 |---|---|
-| `Ctrl + R` | fuzzy search command history |
+| `Ctrl + R` | search command history (atuin if installed, otherwise fzf) |
 | `Ctrl + T` | fuzzy pick a file, insert its path |
 | `Alt + C` | fuzzy pick a folder and cd into it |
 | `cd foo` | zoxide: jumps to the best match for "foo" among folders you've visited |
@@ -153,7 +153,16 @@ The session name at the top left turns orange while tmux waits for that key.
 | `v` | `nvim` (zero-plugin Gruvbox terminal editor; `Ctrl+h/j/k/l` moves splits) |
 | a folder name on its own | cd into it |
 
-**Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `gh`, `btop`, `xh` (HTTP client), `yq` (YAML/TOML/XML), `shellcheck`, `tokei` (LOC stats), and `hyperfine` (benchmarking).
+**Dev CLI suite** (`./scripts/dev-setup.sh`, opt-in): installs `neovim`, `lazygit`, `gh`, `btop`, `xh` (HTTP client), `yq` (YAML/TOML/XML), `shellcheck`, `tokei` (LOC stats), `hyperfine` (benchmarking), `atuin` (shell history), and tools for coding agents.
+
+**Coding agents** ([details](README.md#coding-agents)):
+
+| Type | Gets |
+|---|---|
+| `wt add feat/x` / `wt` / `wt rm feat/x` | make / list / remove a git worktree next to the repo |
+| `dev-session "$(wt add feat/x)"` | the same, opened in its own tmux session |
+| `agent-run claude` | run an agent with a 12 GiB memory cap (`--mem 6G` to change it) |
+| `just` | list the project's commands, if it has a `justfile` |
 
 **Polyglot toolchains (`mise`, `uv`, `direnv`):**
 

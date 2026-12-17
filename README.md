@@ -79,10 +79,15 @@ any check fails. Fixtures and compilation output are cleaned up from the checkou
 GitHub Actions runs it on every pull request and on pushes to `main`, in an Arch container with all
 the optional tools (`.github/workflows/check.yml`).
 
-`./scripts/install-hooks.sh` optionally installs a pre-commit hook that scans staged changes with
-`gitleaks` (if installed) and then runs the checker. It covers every worktree of the clone and won't
-replace a hook you already have. `git commit --no-verify` skips it once; delete
-`.git/hooks/pre-commit` to remove it.
+`./scripts/install-hooks.sh` optionally installs git hooks. Name the ones you want, or none for all:
+
+- `pre-commit` scans staged changes with `gitleaks` (if installed) and then runs the checker.
+  `git commit --no-verify` skips it once.
+- `post-merge` and `post-rewrite` reload Hyprland after a pull that changed `hyprland.lua`. Without
+  them, a pull can leave it on the old config, including T3 Code's automatic ones.
+
+They cover every worktree of the clone and won't replace a hook you already have. Delete the file in
+`.git/hooks` to remove one.
 
 ## What's in here
 
@@ -626,7 +631,8 @@ The health check (`sys-update check`, runnable any time) confirms:
 
 - `hyprland.lua` is valid, Hyprland reports no errors and is running the version on disk, and
   **your** keybinds are loaded (not a fallback config). A `git pull` can leave Hyprland on the old
-  config with a red "cannot open hyprland.lua" banner: `hyprctl reload config-only` fixes that.
+  config with a red "cannot open hyprland.lua" banner: `hyprctl reload config-only` fixes that, and
+  [a git hook](#validate-the-checkout-offline) does it for you.
 - Hyprspace is loaded.
 - waybar, swaync, hypridle, hyprpaper, kanshi, the portal and clipboard history are running.
 - The running kernel matches the installed modules, and no system or user services have failed.

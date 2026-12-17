@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# behind the post-merge and post-rewrite hooks (scripts/install-hooks.sh): reload Hyprland after a pull
+# that changed its config. git replaces a file by deleting it first, and Hyprland can reload in between:
+# it then keeps the old config and stops watching the file. git runs this at the top of the worktree.
+set -euo pipefail
+
+config=hypr/.config/hypr/hyprland.lua
+
+# only in the checkout the desktop uses (~/.config/hypr links into it)
+[[ "$HOME/.config/hypr/hyprland.lua" -ef "$config" ]] || exit 0
+# merge and rebase both leave the previous commit in ORIG_HEAD. if that can't be compared, reload anyway
+if git diff --quiet ORIG_HEAD HEAD -- "$config" 2>/dev/null; then exit 0; fi
+
+# ask for the session by name: T3 Code's auto-pull runs outside it, without HYPRLAND_INSTANCE_SIGNATURE
+sessions="$(timeout 5 hyprctl instances -j 2>/dev/null | jq -r '.[].instance' 2>/dev/null)" || exit 0
+for session in $sessions; do
+  if timeout 5 hyprctl -i "$session" reload config-only >/dev/null 2>&1; then
+    echo "reloaded Hyprland: its config changed" >&2
+  else
+    echo "couldn't reload Hyprland after its config changed. run: hyprctl reload config-only" >&2
+  fi
+done

@@ -815,13 +815,38 @@ check_audio() {
   fi
 }
 
+# is the running config the file on disk, loaded without errors? configerrors alone can't say: every
+# hyprctl dispatch, eval and repl empties its list (Hyprland 0.57), so opening a bar popup hides an error.
+# and if the file is missing for a moment, as during a git pull, Hyprland keeps the old config and stops
+# watching the file. so hyprland.lua notes when it finished loading, and that's compared with the file.
+check_live_config() {
+  local errs loaded changed status=0 reload="run: hyprctl reload config-only, then check again"
+  errs="$(hyprctl configerrors 2>&1)" || status=$?
+  errs="$(grep -v '^[[:space:]]*$' <<<"$errs" || true)"
+  if (( status )); then config_failed "couldn't ask Hyprland for its config errors" "$status" "$errs"; return; fi
+  # a reload also clears errors that aren't the config's: a mistyped hyprctl dispatch is listed here too
+  if [[ -n "$errs" ]]; then fail "Hyprland config errors ($reload):"; say "$errs" | sed 's/^/          /'; return; fi
+
+  # after configerrors, because repl empties the list too
+  loaded="$(hyprctl repl 'return config_loaded_at' 2>/dev/null)" || loaded=""
+  if ! changed="$(stat -Lc %Y "$HYPR_CONF" 2>/dev/null)"; then
+    fail "can't read $HYPR_CONF"
+  elif [[ ! "$loaded" =~ ^[0-9]+$ ]]; then
+    fail "Hyprland didn't finish loading the current hyprland.lua ($reload)"
+  elif (( changed > loaded )); then
+    fail "Hyprland is running an older hyprland.lua than the one on disk ($reload)"
+  else
+    ok "no Hyprland config errors, and the current hyprland.lua is loaded"
+  fi
+}
+
 session_check() {
   head_ "session health ($(uname -r), Hyprland $(hyprctl version -j 2>/dev/null | jq -r .version))"
 
   if ! hyprctl version >/dev/null 2>&1; then fail "not inside a Hyprland session (run this from a terminal in Hyprland)"; return; fi
 
-  local errs; errs="$(hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)"
-  [[ -z "$errs" ]] && ok "no Hyprland config errors" || { fail "Hyprland config errors:"; say "$errs" | sed 's/^/          /'; }
+  check_hypr_config   # the file on disk: Hyprland forgets its own errors (see check_live_config)
+  check_live_config
 
   # binds that only exist in our hyprland.lua: if they're missing, Hyprland is on a default/fallback config
   local binds; binds="$(hyprctl binds -j 2>/dev/null)"

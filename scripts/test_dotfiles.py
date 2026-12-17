@@ -1620,6 +1620,7 @@ hl = setmetatable({
     exec_cmd = function(command) if command:find("swaync.service", 1, true) then print(command) end end,
 }, {__index = function() return any end})
 dofile(arg[1])
+assert(config_loaded_at, "config_loaded_at isn't set: sys-update check needs it")
 print("env: " .. table.concat(names, " "))
 ''', encoding="utf-8")
 

@@ -247,6 +247,7 @@ See [Containers and local services](README.md#containers-and-local-services) for
 |---|---|
 | a menu / dimmed overlay won't go away | `SUPER + SHIFT + Escape` |
 | desktop looks default, keys don't work | `SUPER + Return` (or `SUPER + Q`) for a terminal, then `sys-update check` |
+| red "cannot open hyprland.lua" banner | `hyprctl reload config-only` |
 | Hyprland won't start | `Ctrl + Alt + F2`, log in, `sh ~/.local/state/sys-update/rollback.sh`. If that isn't enough: [undo a whole update](#undo-a-whole-update) |
 | login returns to the login screen | `F3` there, pick plain **Hyprland**, then `journalctl --user -b -t uwsm` to see why |
 | machine won't boot | GRUB → *Advanced options* → the other kernel (`linux` / `linux-lts`). If neither works: [undo a whole update](#undo-a-whole-update) from a live USB |

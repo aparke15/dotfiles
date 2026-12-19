@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Which power mode the laptop is in, and the desktop side of switching between them.
+
+  docked    on AC with an external screen connected (whatever the kanshi layout)
+  plugged   on AC, laptop screen only
+  battery   on battery
+
+  power-mode               print the mode
+  power-mode is MODE...    exit 0 if the mode is one of these (hypridle's condition_cmd)
+  power-mode watch         follow the mode for this session (started from hyprland.lua)
+
+On a change, watch turns blur and animations off on battery and back on with AC (through
+power_effects() in hyprland.lua), caps the laptop screen's brightness on battery and gives it back
+when AC returns, and refreshes the battery popup. The TLP profile is picked as root, by
+power-mode-tlp in /usr/local/bin (system/), which udev runs on the same changes.
+"""
+import glob
+import os
+import subprocess
+import sys
+import time
+
+SYS = "/sys"
+MODES = ("docked", "plugged", "battery")
+LABELS = {"docked": "Docked", "plugged": "Plugged in", "battery": "On battery"}
+INTERNAL = ("eDP", "LVDS", "DSI", "Writeback")  # connectors that aren't an external screen
+POLL = 3            # seconds between checks: a few sysfs reads, cheap enough to poll
+BATTERY_CAP = 50    # % brightness on battery, if it was brighter
+BIN = os.path.expanduser("~/.local/bin")
+
+
+def runtime(name):
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", name)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def on_ac():
+    mains = [d for d in glob.glob(f"{SYS}/class/power_supply/*") if read(f"{d}/type") == "Mains"]
+    # no mains supply at all (a desktop, or a broken driver): treat it as plugged in
+    return not mains or any(read(f"{d}/online") == "1" for d in mains)
+
+
+def external_screen():
+    for d in glob.glob(f"{SYS}/class/drm/card*-*"):
+        connector = os.path.basename(d).split("-", 1)[1]
+        if not connector.startswith(INTERNAL) and read(f"{d}/status") == "connected":
+            return True
+    return False
+
+
+def mode():
+    if not on_ac():
+        return "battery"
+    return "docked" if external_screen() else "plugged"
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except OSError:
+        return subprocess.CompletedProcess(cmd, 127, "", "")
+
+
+# ---- brightness: cap on battery, give it back on AC ----
+
+def backlight():
+    devs = sorted(glob.glob(f"{SYS}/class/backlight/*"))
+    return os.path.basename(devs[0]) if devs else ""
+
+
+def brightness(dev):
+    try:
+        return int(run("brightnessctl", f"--device={dev}", "get").stdout), \
+            int(run("brightnessctl", f"--device={dev}", "max").stdout)
+    except ValueError:
+        return None, None
+
+
+def cap_brightness():
+    dev = backlight()
+    cur, top = brightness(dev) if dev else (None, None)
+    if not cur or not top:
+        return
+    cap = top * BATTERY_CAP // 100
+    if cur > cap:
+        with open(runtime("power-mode-brightness"), "w") as f:
+            f.write(f"{dev}:{cur}:{cap}\n")
+        run("brightnessctl", "-q", f"--device={dev}", "set", str(cap))
+
+
+def restore_brightness():
+    saved = runtime("power-mode-brightness")
+    try:
+        dev, before, cap = read(saved).split(":")
+        os.remove(saved)
+    except (ValueError, OSError):
+        return
+    cur, _ = brightness(dev)
+    if str(cur) == cap:  # only if it's still where we put it: a level you picked since stays
+        run("brightnessctl", "-q", f"--device={dev}", "set", before)
+
+
+# ---- applying a mode ----
+
+def apply(new, old):
+    """called on a change of mode. old is None for the first check of the session."""
+    battery, was_battery = new == "battery", old == "battery"
+    if old is not None and battery != was_battery:
+        # a reload of hyprland.lua picks the effects itself, so the first check leaves them alone
+        # (eval also empties hyprctl configerrors, which sys-update's login check reads)
+        run("hyprctl", "eval", f"power_effects({'true' if battery else 'false'})")
+    if battery and not was_battery:
+        cap_brightness()
+    elif was_battery and not battery:
+        restore_brightness()
+    run(f"{BIN}/battery-menu", "refresh")
+
+
+def watch():
+    import fcntl  # here, so the tests can load this file anywhere
+
+    lock = open(runtime("power-mode.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return  # already watching (hyprctl reload doesn't re-run autostart, a second login might)
+    last = None
+    while True:
+        now = mode()
+        if now != last:
+            apply(now, last)
+            last = now
+        time.sleep(POLL)
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "status"), sys.argv[2:]
+    if cmd == "status":
+        print(mode())
+    elif cmd == "is" and args and all(a in MODES for a in args):
+        sys.exit(0 if mode() in args else 1)
+    elif cmd == "watch":
+        watch()
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

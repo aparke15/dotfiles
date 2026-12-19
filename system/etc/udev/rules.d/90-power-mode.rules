@@ -1,0 +1,3 @@
+# pick the TLP profile again when AC or a screen is plugged in or out (power-mode-tlp)
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start power-mode-tlp.service"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ACTION=="change", ENV{HOTPLUG}=="1", RUN+="/usr/bin/systemctl --no-block start power-mode-tlp.service"

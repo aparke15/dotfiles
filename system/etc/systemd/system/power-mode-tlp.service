@@ -1,0 +1,13 @@
+# TLP profile for docked / plugged in / on battery: at boot, after resume, and when udev starts it
+# (90-power-mode.rules). see /usr/local/bin/power-mode-tlp
+[Unit]
+Description=Pick the TLP power profile for docked, plugged in or on battery
+After=tlp.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+ConditionPathExists=/usr/bin/tlp
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/power-mode-tlp apply
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

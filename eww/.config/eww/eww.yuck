@@ -262,7 +262,8 @@
   (battery-popup))
 
 (defwidget profile-btn [id label]
-  (button :class "seg ${(id == 'auto' && battery.auto) || (!battery.auto && battery.profile == id) ? 'on' : ''}"
+  ;; on: the button you picked. picked: under Auto, the profile Auto has chosen right now
+  (button :class "seg ${(id == 'auto' && battery.auto) || (!battery.auto && battery.profile == id) ? 'on' : battery.auto && battery.profile == id ? 'picked' : ''}"
           :onclick "~/.local/bin/battery-menu profile ${id} &"
     label))
 

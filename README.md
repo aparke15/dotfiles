@@ -291,7 +291,8 @@ get two lock screens. The session also locks before sleep.
     (capacity vs. design), capacity in Wh, and cycle count
   - **Charge to 100%** / **Restore limit**
   - the TLP power profile: **Auto** follows the [power mode](#power-modes) (docked, plugged in,
-    on battery); Performance, Balanced or Saver stay pinned until reboot
+    on battery), and the profile it has picked gets an outline; Performance, Balanced or Saver
+    stay pinned until reboot
   - these buttons need root, so they close the popup and ask for your password with `pkexec`
   - the data refreshes every 3 seconds while it's open
 - **Quick settings** (`SUPER + A` or the bar's settings icon), pinned to the right edge:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# system-level setup: login screen (greetd), battery care (TLP), zram swap, earlyoom,
+# system-level setup: login screen (greetd), battery care and power profiles (TLP), zram swap,
+# earlyoom,
 # mirror refresh, /boot backups before kernel updates, package-cache cleanup, compiler tools,
 # and firmware updates.
 # files in system/ are COPIED into / (not stowed): /home is a separate volume, and some of
@@ -152,6 +153,10 @@ sudo tlp start >/dev/null   # apply the thresholds now
 sudo systemctl daemon-reload
 sudo systemctl start systemd-zram-setup@zram0.service
 sudo sysctl -q --system
+
+# TLP profile for docked / plugged in / on battery: at boot, after resume, and from udev
+sudo udevadm control --reload
+sudo systemctl enable --now power-mode-tlp.service
 
 # respond to memory pressure and refresh the pacman mirror list weekly
 sudo systemctl enable --now earlyoom.service reflector.timer

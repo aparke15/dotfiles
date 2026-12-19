@@ -252,7 +252,7 @@
       "Sound settings…")))
 
 ;; ------------------------------------------------ battery (data from ~/.local/bin/battery-menu)
-(defvar battery '{"pct": 0, "ac": false, "status": "", "limit": "", "limited": true, "profile": "", "auto": true, "batteries": []}')
+(defvar battery '{"pct": 0, "ac": false, "status": "", "limit": "", "limited": true, "profile": "", "auto": true, "profile_note": "", "batteries": []}')
 
 (defwindow popup-battery
   :geometry (geometry :width "360px" :anchor "top left")
@@ -299,7 +299,7 @@
       (profile-btn :id "balanced" :label "Balanced")
       (profile-btn :id "power-saver" :label "Saver"))
     (label :class "muted" :halign "start" :wrap true
-           :text {battery.auto ? "Now ${battery.profile} · follows AC / battery" : "Pinned until reboot or Auto"})))
+           :text {battery.profile_note})))
 
 ;; ------------------------------------------------ quick settings (SUPER + A, bar button)
 ;; data: ~/.local/bin/quick-menu (variable "qs") plus the audio and battery variables above

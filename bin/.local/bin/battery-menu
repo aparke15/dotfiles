@@ -9,6 +9,8 @@ internal front battery, BAT1 the removable rear one.
   battery-menu limit            back to the configured charge limits            (asks for password)
   battery-menu profile auto|performance|balanced|power-saver                    (asks for password)
 
+Auto follows the power mode (docked / plugged in / on battery, see power-mode) through
+power-mode-tlp, once system-setup.sh has installed it; before that, TLP's own AC / battery switch.
 Root actions go through pkexec. The popup is closed first so the password dialog isn't hidden
 under it.
 """
@@ -22,6 +24,9 @@ import time
 PS = "/sys/class/power_supply"
 NAMES = {"BAT0": "Front (internal)", "BAT1": "Rear (removable)"}
 PROFILES = {"0": "performance", "1": "balanced", "2": "power-saver"}
+HELPER = "/usr/local/bin/power-mode-tlp"   # from system/: picks the profile for the power mode
+PIN = "/run/power-mode-tlp.pin"
+MODE_LABELS = {"docked": "docked", "plugged": "plugged in", "battery": "on battery"}
 
 
 def read(path, default=""):
@@ -97,14 +102,23 @@ def state():
         limited = 100 not in ends
 
     prof = PROFILES.get(read("/run/tlp/last_pwr").split(" ")[0], "")
-    manual = os.path.exists("/run/tlp/manual_mode")
+    if os.path.exists(HELPER):
+        auto = not os.path.exists(PIN)
+        r = subprocess.run([os.path.expanduser("~/.local/bin/power-mode")], capture_output=True, text=True)
+        mode = MODE_LABELS.get(r.stdout.strip(), "")
+        note = f"Now {prof} · {mode}" if mode else f"Now {prof} · follows docked / plugged in / battery"
+    else:
+        auto = not os.path.exists("/run/tlp/manual_mode")
+        note = f"Now {prof} · follows AC / battery"
+    if not auto:
+        note = "Pinned until reboot or Auto"
 
     for b in bats:  # drop internals eww doesn't need
         for k in ("now", "full", "power", "start", "end"):
             b.pop(k)
     return {
         "pct": pct, "ac": ac, "status": status, "limit": limit, "limited": limited,
-        "profile": prof, "auto": not manual, "batteries": bats,
+        "profile": prof, "auto": auto, "profile_note": note, "batteries": bats,
     }
 
 
@@ -151,8 +165,12 @@ def main():
         root("tlp setcharge BAT0 && tlp setcharge BAT1", "Charge limit restored")
     elif cmd == "profile" and args and args[0] in ("auto", "performance", "balanced", "power-saver"):
         p = args[0]
-        root("tlp start" if p == "auto" else f"tlp {p}",
-             "Power profile: automatic (follows AC / battery)" if p == "auto"
+        if os.path.exists(HELPER):
+            cmd = f"{HELPER} auto" if p == "auto" else f"{HELPER} pin {p}"
+            follows = "docked / plugged in / battery"
+        else:
+            cmd, follows = ("tlp start" if p == "auto" else f"tlp {p}"), "AC / battery"
+        root(cmd, f"Power profile: automatic (follows {follows})" if p == "auto"
              else f"Power profile: {p} (until reboot, or pick Auto)")
     else:
         print(__doc__, file=sys.stderr)

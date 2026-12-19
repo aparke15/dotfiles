@@ -53,7 +53,7 @@ Each can also be run on its own:
 |---|---|
 | `scripts/stow.sh` | stow every `$HOME` package (add new packages to its list) |
 | `scripts/dev-setup.sh` | opt-in developer CLI tier (`neovim`, `lazygit`, `github-cli`, `btop`, `xh`, `go-yq`, `shellcheck`, `tokei`, `hyperfine`, `atuin`) and [tools for coding agents](#coding-agents); uses `pacman -S --needed`, never `-Syu` |
-| `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP, zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
+| `scripts/system-setup.sh` | copies `system/` into `/` (greetd, TLP and its [power modes](#power-modes), zram, earlyoom, Reflector, `/boot` backup hook), sets up services, and installs ccache, mold, and rsync (needs sudo) |
 | `scripts/theme-setup.sh` | installs the GTK theme, icons and cursors, then sets gsettings and env vars |
 | `scripts/dev-containers-setup.sh` | optionally install rootless Podman, Compose and Distrobox |
 
@@ -115,7 +115,7 @@ They cover every worktree of the clone and won't replace a hook you already have
 | `environment` | `~/.config/environment.d/10-session.conf`, `~/.config/uwsm/env`, a `wayland-wm@.service` drop-in | Wayland/theme env vars, `PATH` and `SSH_AUTH_SOCK` for systemd user services and Hyprland under uwsm (`hyprland.lua` has a copy for a plain login) |
 | `apps` | `~/.config/brave-flags.conf`, `code-flags.conf`, `kitty-here.desktop` | Wayland flags read by Arch's Brave and VS Code launchers; "Open in Kitty" for file managers |
 | `bin` | `~/.local/bin/` | scripts below |
-| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector`, `/etc/pacman.d/hooks`, `/usr/local/bin` | copied, not stowed: [System config](#system-config-system) |
+| `system` | `/etc/greetd`, `/etc/pam.d`, `/etc/tlp.d`, `/etc/systemd`, `/etc/udev`, `/etc/sysctl.d`, `/etc/default/earlyoom`, `/etc/xdg/reflector`, `/etc/pacman.d/hooks`, `/usr/local/bin` | copied, not stowed: [System config](#system-config-system) |
 
 This repo is public. `.gitignore` blocks common secret files (`.env`, `.env.*`, `.envrc.local`,
 `*.pem`, `*.key`, anything named `*secret*` / `*token*` / `*credentials*`) and local-only
@@ -186,21 +186,24 @@ Scripts in `bin/.local/bin/`:
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
 | `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
+| `power-mode` | login, hypridle, battery popup | docked / plugged in / on battery: [Power modes](#power-modes) |
 
 ## How the desktop fits together
 
 **At login** `hyprland.lua` starts: polkit agent, desktop portals, hyprpaper, hypridle, waybar,
-swaync, the eww daemon, kanshi, clipboard history (`wl-paste --watch cliphist-store`), and the post-update health
+swaync, the eww daemon, kanshi, `power-mode watch`, clipboard history (`wl-paste --watch cliphist-store`), and the post-update health
 check. It also loads the Hyprspace plugin.
 
-**Idle** (`hypridle.conf`):
+**Idle** (`hypridle.conf`), by [power mode](#power-modes):
 
-| After | On AC | On battery |
-|---|---|---|
-| 5 min | – | dim to 20% (restored on input) |
-| 15 min | lock | lock |
-| 60 min | – | screen off |
-| 120 min | – | suspend |
+| After | Docked | Plugged in | On battery |
+|---|---|---|---|
+| 5 min | – | – | dim to 20% (restored on input) |
+| 15 min | – | lock | lock |
+| 30 min | lock | – | – |
+| 35 min | screens off | – | – |
+| 60 min | – | – | screen off |
+| 120 min | – | – | suspend |
 
 Locking always goes through `loginctl lock-session`, and the lock command is guarded, so you never
 get two lock screens. The session also locks before sleep.
@@ -287,8 +290,8 @@ get two lock screens. The session also locks before sleep.
   - a card per battery (front/internal BAT0 and rear/removable BAT1) with charge, health
     (capacity vs. design), capacity in Wh, and cycle count
   - **Charge to 100%** / **Restore limit**
-  - the TLP power profile: **Auto** follows AC/battery; Performance, Balanced or Saver stay pinned
-    until reboot
+  - the TLP power profile: **Auto** follows the [power mode](#power-modes) (docked, plugged in,
+    on battery); Performance, Balanced or Saver stay pinned until reboot
   - these buttons need root, so they close the popup and ask for your password with `pkexec`
   - the data refreshes every 3 seconds while it's open
 - **Quick settings** (`SUPER + A` or the bar's settings icon), pinned to the right edge:
@@ -460,6 +463,44 @@ managers open at 1200x800; kitty is slightly transparent; Brave is always opaque
 
 **Brave / VS Code** run natively on Wayland via `~/.config/brave-flags.conf` and
 `~/.config/code-flags.conf` (one flag per line). Restart the app after editing.
+
+### Power modes
+
+`power-mode` sorts the laptop into one of three modes. It reads only sysfs, so the same rules also
+work for the root side, which runs without a desktop:
+
+- **Docked**: on AC with an external screen connected, whatever the kanshi layout (even
+  **Monitor only** with the lid closed).
+- **Plugged in**: on AC, laptop screen only.
+- **On battery**.
+
+| | Docked | Plugged in | On battery |
+|---|---|---|---|
+| TLP profile | performance | balanced | power-saver |
+| Idle | lock at 30 min, screens off at 35 | lock at 15 | dim, lock, screen off, suspend (above) |
+| Blur and animations | on | on | off |
+| Laptop brightness | as you set it | as you set it | capped at 50%, given back when AC returns |
+
+- **TLP** needs root, so `power-mode-tlp` (in `/usr/local/bin`, from `system/`) sets it.
+  `power-mode-tlp.service` runs it at boot and after resume, and a udev rule
+  (`90-power-mode.rules`) starts it whenever AC or a screen is plugged in or out. It waits 2 seconds
+  for a dock's burst of events to settle. Each `tlp <profile>` puts TLP in manual mode, so TLP's own
+  AC/battery switch stays out of the way. Until `system-setup.sh` has installed it, TLP switches
+  between its AC and battery settings by itself, as before.
+- **The desktop side** is `power-mode watch`, started at login. It checks every 3 seconds. When
+  AC comes or goes it calls `power_effects()` in `hyprland.lua` through `hyprctl eval`, and caps or
+  gives back the brightness. The brightness only comes back if it's still at the cap, so a level
+  you picked on battery stays. `hyprland.lua` also picks the effects itself on every load, so
+  `hyprctl reload` gets them right.
+- **hypridle** asks `power-mode is <mode>...` in each listener's `condition_cmd`, when the
+  timeout is reached.
+- **Pinning**: the battery popup's Perf / Balanced / Saver (or the quick settings **Power saver**
+  tile) pin a profile until reboot. **Auto** follows the mode again. Only the TLP profile is
+  pinned: idle, effects and brightness still follow the mode.
+- Run `power-mode` to see the mode, and `power-mode-tlp mode` for the one the root side sees (they
+  use the same rules, kept in step by hand). The panel only does 60 Hz, so the refresh rate
+  doesn't change. Hyprland's variable refresh (`misc.vfr`, on by default) already skips frames
+  when nothing moves.
 
 ## Shell
 
@@ -721,6 +762,9 @@ sudo. Deleting a file from `system/` doesn't remove its copy in `/`.
 
 - **Login screen** (`greetd/config.toml`): tuigreet on VT 1. It remembers the last user and
   launches `hyprland-login` (in `/usr/local/bin`): [Session](#how-the-desktop-fits-together).
+- **Power modes** (`usr/local/bin/power-mode-tlp`, `systemd/system/power-mode-tlp.service`,
+  `udev/rules.d/90-power-mode.rules`): picks TLP's profile for docked, plugged in or on battery.
+  See [Power modes](#power-modes).
 - **TLP** (`tlp.d/10-battery-care.conf`): power saving, and both batteries charge only between
   75% and 80% to slow wear. For a full charge before a trip, use **Charge to 100%** in the
   battery popup, or run `sudo tlp fullcharge BAT0 && sudo tlp fullcharge BAT1`. Plain

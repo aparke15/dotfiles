@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# picks TLP's power profile for the power mode (power-mode in ~/.local/bin describes the modes):
+#   docked → performance, plugged in → balanced, on battery → power-saver
+# run as root: by power-mode-tlp.service at boot and after resume, which udev starts when AC or a
+# screen is plugged in or out, and by the battery popup (pkexec) to pin a profile or go back to Auto.
+#   power-mode-tlp apply          the mode's profile, or the pinned one
+#   power-mode-tlp pin PROFILE    keep performance, balanced or power-saver until reboot or auto
+#   power-mode-tlp auto           forget the pin and follow the mode again
+#   power-mode-tlp mode           print the mode
+# every tlp PROFILE puts TLP in manual mode, so its own AC/battery switching stays out of the way.
+set -euo pipefail
+
+sys="${POWER_MODE_SYS:-/sys}"                     # only set by the tests
+pin="${POWER_MODE_RUN:-/run}/power-mode-tlp.pin"
+tlp_run="${POWER_MODE_RUN:-/run}/tlp"
+settle="${POWER_MODE_SETTLE:-2}"
+
+# same rules as power-mode: keep the two in step
+on_ac() {
+  local d found=0
+  for d in "$sys"/class/power_supply/*; do
+    [[ "$(cat "$d/type" 2>/dev/null)" == Mains ]] || continue
+    found=1
+    [[ "$(cat "$d/online" 2>/dev/null)" == 1 ]] && return 0
+  done
+  ((!found))   # no mains supply at all: plugged in
+}
+
+external_screen() {
+  local d connector
+  for d in "$sys"/class/drm/card*-*; do
+    connector="${d##*/}" connector="${connector#*-}"
+    case "$connector" in eDP* | LVDS* | DSI* | Writeback*) continue ;; esac
+    [[ "$(cat "$d/status" 2>/dev/null)" == connected ]] && return 0
+  done
+  return 1
+}
+
+mode() {
+  if ! on_ac; then echo battery
+  elif external_screen; then echo docked
+  else echo plugged
+  fi
+}
+
+wanted() {
+  if [[ -f "$pin" ]]; then cat "$pin"; return; fi
+  case "$(mode)" in
+    docked) echo performance ;;
+    plugged) echo balanced ;;
+    *) echo power-saver ;;
+  esac
+}
+
+# TLP notes the profile it applied (0 performance, 1 balanced, 2 power-saver) in last_pwr
+current() {
+  [[ -e "$tlp_run/manual_mode" ]] || return 0   # TLP's own auto mode: always apply ours
+  case "$(cut -d' ' -f1 "$tlp_run/last_pwr" 2>/dev/null)" in
+    0) echo performance ;; 1) echo balanced ;; 2) echo power-saver ;;
+  esac
+}
+
+set_profile() {
+  local want
+  want="$(wanted)"
+  [[ "$want" == "$(current)" ]] || tlp "$want"
+}
+
+case "${1:-}" in
+  mode) mode ;;
+  apply)
+    # udev sends a burst of events while a dock connects: let it settle, then re-check in case the
+    # mode changed while tlp ran (a start request merges into the run that's in progress)
+    sleep "$settle"
+    for _ in 1 2 3; do
+      want="$(wanted)"
+      set_profile
+      [[ "$(wanted)" == "$want" ]] && break
+    done
+    ;;
+  pin)
+    case "${2:-}" in performance | balanced | power-saver) ;; *) echo "usage: $0 pin performance|balanced|power-saver" >&2; exit 2 ;; esac
+    printf '%s\n' "$2" > "$pin"
+    set_profile
+    ;;
+  auto)
+    rm -f "$pin"
+    set_profile
+    ;;
+  *)
+    echo "usage: $0 apply | pin PROFILE | auto | mode" >&2
+    exit 2
+    ;;
+esac

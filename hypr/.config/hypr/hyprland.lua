@@ -104,7 +104,7 @@ hl.config({
         inactive_opacity = 1.0,
         -- shadow = { enabled = true, range = 18, render_power = 2, color = "rgba(00000059)" },
         blur = {
-            enabled = true,
+            enabled = true,   -- off on battery: power_effects below
             size    = 6,
             passes  = 2,
             noise   = 0.02,
@@ -114,7 +114,7 @@ hl.config({
     },
 
     animations = {
-        enabled = true,
+        enabled = true,   -- off on battery: power_effects below
     },
 
     ------------------------------
@@ -143,6 +143,27 @@ hl.animation({ leaf = "windowsOut", enabled = true, speed = 4, bezier = "ease", 
 hl.animation({ leaf = "border",     enabled = true, speed = 5, bezier = "ease" })
 hl.animation({ leaf = "fade",       enabled = true, speed = 5, bezier = "ease" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "ease", style = "slide" })
+
+------------------------------
+-- battery: no blur or animations
+------------------------------
+-- picked from the AC state on every load. when AC comes or goes, power-mode watch (autostart) calls
+-- this through hyprctl eval. a global, so eval can see it
+function power_effects(on_battery)
+    hl.config({
+        decoration = { blur = { enabled = not on_battery } },
+        animations = { enabled = not on_battery },
+    })
+end
+
+local function on_battery_now()
+    local f = io and io.open("/sys/class/power_supply/AC/online")
+    if not f then return false end   -- no AC supply to read: effects stay on
+    local online = f:read("*l")
+    f:close()
+    return online == "0"
+end
+power_effects(on_battery_now())
 
 ------------------------------
 -- touchpad gestures
@@ -227,6 +248,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("bar-menu start")   -- waybar, with the config built from layouts.json
     hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
+    hl.exec_cmd("power-mode watch")   -- docked / plugged in / battery: effects, brightness
     -- hl.exec_cmd("sh -lc 'sleep 1; wallpaper-apply'")
 
     -- clipboard history (read by cliphist list), without what password managers mark as secret

@@ -1102,7 +1102,7 @@ class SystemSetupTest(SetupCase):
         self.root.mkdir()
         self.env["SYSTEM_SETUP_ROOT"] = str(self.root)
         self.mock_command("sudo", 'exec "$@"\n')
-        for name in ("pacman", "systemctl", "tlp", "sysctl", "paccache", "swapon"):
+        for name in ("pacman", "systemctl", "tlp", "sysctl", "paccache", "swapon", "udevadm"):
             self.mock_command(name)
         self.write("etc/app.conf", "new\n")
         self.write("usr/local/bin/tool", "#!/bin/sh\n").chmod(0o755)
@@ -1136,11 +1136,13 @@ class SystemSetupTest(SetupCase):
         self.assertEqual(self.installed(), {"etc/app.conf": "new\n", "usr/local/bin/tool": "#!/bin/sh\n"})
         self.assertEqual(stat.S_IMODE((self.root / "etc/app.conf").stat().st_mode), 0o644)
         self.assertEqual(stat.S_IMODE((self.root / "usr/local/bin/tool").stat().st_mode), 0o755)
-        after = [call for call in self.called() if call.startswith(("systemctl", "tlp", "sysctl", "paccache"))]
+        after = [call for call in self.called()
+                 if call.startswith(("systemctl", "tlp", "sysctl", "paccache", "udevadm"))]
         self.assertEqual(after, [
             "systemctl mask systemd-rfkill.service systemd-rfkill.socket", "systemctl enable --now tlp.service",
             "tlp start", "systemctl daemon-reload", "systemctl start systemd-zram-setup@zram0.service",
-            "sysctl -q --system", "systemctl enable --now earlyoom.service reflector.timer",
+            "sysctl -q --system", "udevadm control --reload", "systemctl enable --now power-mode-tlp.service",
+            "systemctl enable --now earlyoom.service reflector.timer",
             "systemctl enable --now paccache.timer", "paccache -rq"])
 
         again = self.setup()  # no terminal: there's nothing to ask

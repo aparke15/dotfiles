@@ -223,6 +223,10 @@ get two lock screens. The session also locks before sleep.
   with a checkbox for whether it shows on **Small screens** (logical width under
   `small_max_width`, 2200 px: the laptop at 1.25×) or **Large screens** (the 2560 monitor). It
   opens on the size of the screen the cursor is on. Changes apply immediately.
+- **Small screens** has two columns: **With others** (other screens are in use too) and **Alone**
+  (it's the only screen in use: the laptop undocked, or docked with the monitor disabled). The line
+  under the tabs says which one the laptop is using now. Alone copies With others until you first
+  change it (`small_alone` in `layouts.json`).
 - **Reordering**: drag a row onto another (the line shows whether it lands above or below), or
   onto a section's name to put it at the end of that section. Order is shared by both screen
   sizes; only what's hidden differs. It's a real window rather than an eww popup because drag and
@@ -234,7 +238,8 @@ get two lock screens. The session also locks before sleep.
 - **How it works**: waybar can't hide its built-in modules at runtime, so `bar-menu` generates
   waybar's real config, `~/.cache/waybar/config.jsonc` (not in the repo), from `layouts.json`
   and `modules.jsonc`. It gets one bar per screen size: small screens by output name, everything
-  else (`"!eDP-1", "*"`) as large. It then reloads waybar.
+  else (`"!eDP-1", "*"`) as large. A small screen that's the only one in `hyprctl monitors` gets
+  the Alone list. It then reloads waybar.
 - **When it rebuilds**: at login (`bar-menu start`, which also launches waybar), and whenever
   kanshi switches layouts (each profile runs `bar-menu apply`), so plugging in a screen gets the
   right bar.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Taskbar options: which waybar items show, and in what order, separately for small and large screens.
+"""Taskbar options: which waybar items show, and in what order, separately for small and large screens
+(and for a small screen that's the only one in use).
 
   bar-menu start                 build waybar's config and start waybar (hyprland.lua, at login)
   bar-menu apply                 rebuild the config and reload waybar (kanshi runs this on hotplug)
   bar-menu settings              the Taskbar options window (quick settings → Taskbar options)
-  bar-menu toggle <module> small|large   show/hide a bar item on that screen size
+  bar-menu toggle <module> small|small_alone|large   show/hide a bar item on that screen size
   bar-menu move <module> <target> [after]   put <module> before (or after) <target>,
                                  or at the end of a section with @left / @center / @right
 
@@ -16,6 +17,8 @@ Files:
 A screen is "small" when its logical width (pixels / scale) is under small_max_width: the
 laptop at 1.25x is 2048 wide, the 2560 monitor is large. Each size gets its own bar, matched to
 screens by output name (with "*" catching any new screen as large until the next apply).
+When a small screen is the only one in use (the laptop on its own, or with the monitor disabled),
+its bar uses "small_alone" instead; until that list is first edited it copies "small".
 
 The window is a normal GTK (libadwaita) app rather than an eww popup: drag and drop doesn't work
 in eww's layer-shell popups. Each row also does what clicking that item on the bar does, so a
@@ -62,7 +65,17 @@ ITEMS = {
     "custom/quick": ("Quick settings", "󰒓", {"on-click": "Quick settings"}),
     "custom/power": ("Power menu", "󰐥", {"on-click": "Power menu"}),
 }
-PROFILES = {"small": "Small screens", "large": "Large screens"}
+PROFILES = {"small": "Small screens", "large": "Large screens"}   # the window's tabs
+ALONE = "small_alone"   # the small screen when it's the only one in use: a column on the small tab
+PROFILE_ARGS = (*PROFILES, ALONE)
+
+
+def hidden_list(lay, profile):
+    """the hidden items for a profile. small_alone copies small until it's first edited"""
+    hidden = lay["hidden"]
+    if profile == ALONE and ALONE not in hidden:
+        return hidden.get("small", [])
+    return hidden.get(profile, [])
 
 
 def run(*cmd):
@@ -121,12 +134,13 @@ def build():
 def write_config(lay):
     """Publish a config from the layout held under layout_lock()."""
     limit = lay.get("small_max_width", 2200)
-    small = [m["name"] for m in monitors() if size_of(m, limit) == "small"]
+    mons = monitors()
+    small = [m["name"] for m in mons if size_of(m, limit) == "small"]
 
     def bar(profile, output):
         b = dict(lay["bar"])
         b["output"] = output
-        hidden = set(lay["hidden"].get(profile, []))
+        hidden = set(hidden_list(lay, profile))
         for sec, mods in lay["sections"].items():
             b[f"modules-{sec}"] = [m for m in mods if m not in hidden]
         b["include"] = [MODULES]
@@ -134,7 +148,7 @@ def write_config(lay):
 
     bars = []
     if small:
-        bars.append(bar("small", small))
+        bars.append(bar(ALONE if len(mons) == 1 else "small", small))
     bars.append(bar("large", [f"!{n}" for n in small] + ["*"]))
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     write_json(OUT, bars,
@@ -153,7 +167,7 @@ def apply():
 def set_shown(profile, mod, shown=None):
     with layout_lock():
         lay = layouts()
-        hidden = lay["hidden"].setdefault(profile, [])
+        hidden = lay["hidden"].setdefault(profile, list(hidden_list(lay, profile)))
         if shown is None:
             shown = mod in hidden  # CLI toggle, based on the current layout under the lock
         if shown and mod in hidden:
@@ -279,7 +293,9 @@ CSS = """
 row.drop-before { box-shadow: inset 0 3px @accent_color; }
 row.drop-after { box-shadow: inset 0 -3px @accent_color; }
 .drop-end { box-shadow: 0 3px @accent_color; }
+.column { font-weight: bold; }
 """
+COLUMN = 76   # px: width of each checkbox column, and of its heading
 
 
 def settings():
@@ -341,22 +357,40 @@ def settings():
                 self.profile = name
                 self.render()
 
+        def columns(self):
+            """(profile, heading, tooltip) per checkbox column on this tab"""
+            if self.profile == "small":
+                return [("small", "With others", "Show while other screens are in use too"),
+                        (ALONE, "Alone", "Show when this is the only screen in use")]
+            return [(self.profile, "", "Show on the bar")]
+
         def render(self):
             lay = layouts()
             on = screens(self.profile)
-            self.applies.set_label(f"Applies to: {', '.join(on)}" if on
-                                   else "No screen of this size is connected right now")
-            hidden = set(lay["hidden"].get(self.profile, []))
+            label = (f"Applies to: {', '.join(on)}" if on
+                     else "No screen of this size is connected right now")
+            if self.profile == "small":
+                alone = len(monitors()) == 1
+                label += (f" · now using {'Alone' if alone else 'With others'}" if on else "")
+            self.applies.set_label(label)
+            cols = self.columns()
+            hidden = {p: set(hidden_list(lay, p)) for p, _, _ in cols}
             while (child := self.groups.get_first_child()) is not None:
                 self.groups.remove(child)
             for sec, mods in lay["sections"].items():
                 group = Adw.PreferencesGroup(title=sec.capitalize())
+                if len(cols) > 1:
+                    heads = Gtk.Box(valign=Gtk.Align.END, margin_end=12)
+                    for _, head, tip in cols:
+                        heads.append(Gtk.Label(label=head, width_request=COLUMN, tooltip_text=tip,
+                                               css_classes=["caption", "column"]))
+                    group.set_header_suffix(heads)
                 self.drop_target(group, "@" + sec)
                 if not mods:
                     group.add(Adw.ActionRow(title="Empty: drag an item here",
                                             css_classes=["dim-label"]))
                 for mod in mods:
-                    group.add(self.row(mod, mod not in hidden))
+                    group.add(self.row(mod, [(p, tip, mod not in hidden[p]) for p, _, tip in cols]))
                 self.groups.append(group)
 
         def later(self, fn, *args):
@@ -364,7 +398,8 @@ def settings():
             GLib.idle_add(lambda: (fn(*args), self.render(), False)[-1])
 
         # ---- rows
-        def row(self, mod, shown):
+        def row(self, mod, checks):
+            """checks: (profile, tooltip, shown) per checkbox column"""
             name, icon, clicks = ITEMS.get(mod, (mod, "󰘔", {}))
             acts = self.actions.get(mod, {})
             row = Adw.ActionRow(title=name, use_markup=False)
@@ -388,11 +423,16 @@ def settings():
                                               valign=Gtk.Align.CENTER, css_classes=["flat"],
                                               tooltip_text="More (the bar's right / middle click)"))
 
-            check = Gtk.CheckButton(active=shown, valign=Gtk.Align.CENTER,
-                                    tooltip_text="Show on the bar")
-            check.connect("toggled", lambda c: self.later(set_shown, self.profile, mod,
-                                                          c.get_active()))
-            row.add_suffix(check)
+            for profile, tip, shown in checks:
+                check = Gtk.CheckButton(active=shown, valign=Gtk.Align.CENTER,
+                                        halign=Gtk.Align.CENTER, tooltip_text=tip)
+                check.connect("toggled", lambda c, p=profile: self.later(set_shown, p, mod,
+                                                                         c.get_active()))
+                if len(checks) > 1:   # a fixed-width cell, so the column lines up with its heading
+                    cell = Gtk.CenterBox(width_request=COLUMN, valign=Gtk.Align.CENTER,
+                                         hexpand=False, center_widget=check)
+                    check = cell
+                row.add_suffix(check)
 
             if primary:
                 row.set_activatable(True)
@@ -462,7 +502,7 @@ def main():
         apply()
     elif cmd == "settings":
         settings()
-    elif cmd == "toggle" and len(args) == 2 and args[1] in PROFILES:
+    elif cmd == "toggle" and len(args) == 2 and args[1] in PROFILE_ARGS:
         set_shown(args[1], args[0])
     elif cmd == "move" and len(args) in (2, 3):
         move(args[0], args[1], len(args) == 3 and args[2] == "after")

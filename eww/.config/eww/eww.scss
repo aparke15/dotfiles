@@ -198,6 +198,7 @@ $red: #fb4934;
   font-size: 12px;
   &:hover { color: $fg; }
   &.on { background-color: $yellow; color: $bg; font-weight: bold; }
+  &.picked { box-shadow: inset 0 0 0 1px $yellow; color: $fg; }   // the profile Auto picked
 }
 
 // ---------------------------------------------------------------- quick settings

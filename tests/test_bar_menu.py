@@ -47,10 +47,11 @@ class BuildTests(unittest.TestCase):
         shutil.copyfile(WAYBAR / "layouts.json", real)
         self.layout = directory / "linked-layouts.json"
         self.layout.symlink_to(real)
+        self.local = directory / "layouts.local.json"
         self.out = directory / "cache" / "config.jsonc"
         self.modules = str(WAYBAR / "modules.jsonc")
-        settings = patch.multiple(bar_menu, LAYOUTS=str(self.layout), OUT=str(self.out),
-                                  MODULES=self.modules)
+        settings = patch.multiple(bar_menu, LAYOUTS=str(self.layout), LOCAL=str(self.local),
+                                  OUT=str(self.out), MODULES=self.modules)
         settings.start()
         self.addCleanup(settings.stop)
 
@@ -108,7 +109,7 @@ class BuildTests(unittest.TestCase):
             self.assertIn("clock", alone["modules-right"])
             self.assertNotIn("tray", alone["modules-right"])
 
-        hidden = json.loads(self.layout.read_text())["hidden"]
+        hidden = json.loads(self.local.read_text())["hidden"]
         self.assertEqual(hidden["small"], ["tray", "clock"])   # the other column is untouched
         self.assertEqual(hidden["small_alone"], ["tray"])
 
@@ -123,6 +124,34 @@ class BuildTests(unittest.TestCase):
             bar_menu.build()
         small, _ = self.read_config()
         self.assertNotIn("clock", small["modules-right"])
+
+    def test_changes_go_to_the_local_file_and_leave_the_defaults(self):
+        defaults = self.layout.read_text()
+        self.assertFalse(self.local.exists())
+        with patch.object(bar_menu, "monitors", return_value=[]), \
+                patch.object(bar_menu, "reload"):
+            bar_menu.set_shown("large", "clock", False)
+            bar_menu.move("clock", "@left")
+        self.assertEqual(self.layout.read_text(), defaults)
+        mine = json.loads(self.local.read_text())
+        self.assertEqual(set(mine), {"sections", "hidden"})
+        self.assertIn("clock", mine["hidden"]["large"])
+        self.assertEqual(bar_menu.layouts()["sections"]["left"][-1], "clock")
+        self.assertEqual(bar_menu.layouts()["bar"], json.loads(defaults)["bar"])
+
+    def test_merge_adds_new_default_items_and_drops_removed_ones(self):
+        default = {
+            "bar": {}, "small_max_width": 2200,
+            "sections": {"left": ["a", "new", "b"], "right": ["c", "added-hidden"]},
+            "hidden": {"small": ["added-hidden"], "large": []},
+        }
+        mine = {
+            "sections": {"left": ["b", "a", "gone"], "right": ["c"]},
+            "hidden": {"small": ["b", "gone"], "large": ["c"]},
+        }
+        lay = bar_menu.merge(default, mine)
+        self.assertEqual(lay["sections"], {"left": ["b", "a", "new"], "right": ["c", "added-hidden"]})
+        self.assertEqual(lay["hidden"], {"small": ["b", "added-hidden"], "large": ["c"]})
 
     def test_failed_replace_preserves_config_and_removes_temporary_file(self):
         self.out.parent.mkdir()

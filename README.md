@@ -94,7 +94,7 @@ They cover every worktree of the clone and won't replace a hook you already have
 | Package | Configures | Notes |
 |---|---|---|
 | `hypr` | `~/.config/hypr/` | `hyprland.lua` (the live config, Lua format), `hypridle.conf`, `hyprlock.conf`, `hyprpaper.conf` |
-| `waybar` | `~/.config/waybar/` | top bar: `modules.jsonc` (module definitions), `layouts.json` (which items show on small/large screens), `style.css`. waybar runs a config generated from these by `bar-menu` |
+| `waybar` | `~/.config/waybar/` | top bar: `modules.jsonc` (module definitions), `layouts.json` (default items for small/large screens; your changes go to the gitignored `layouts.local.json`), `style.css`. waybar runs a config generated from these by `bar-menu` |
 | `swaync` | `~/.config/swaync/` | notification daemon + panel (with a brightness slider) |
 | `wofi` | `~/.config/wofi/` | app launcher, also used as a menu for clipboard history |
 | `eww` | `~/.config/eww/` | widgets: the power menu and the bar popups (`eww.yuck` layout, `eww.scss` gruvbox styles) |
@@ -226,7 +226,7 @@ get two lock screens. The session also locks before sleep.
 - **Small screens** has two columns: **With others** (other screens are in use too) and **Alone**
   (it's the only screen in use: the laptop undocked, or docked with the monitor disabled). The line
   under the tabs says which one the laptop is using now. Alone copies With others until you first
-  change it (`small_alone` in `layouts.json`).
+  change it (`small_alone` in the layout files).
 - **Reordering**: drag a row onto another (the line shows whether it lands above or below), or
   onto a section's name to put it at the end of that section. Order is shared by both screen
   sizes; only what's hidden differs. It's a real window rather than an eww popup because drag and
@@ -236,7 +236,7 @@ get two lock screens. The session also locks before sleep.
   middle clicks. The commands are read from `modules.jsonc`; waybar's own actions (workspace
   switching, the clock's calendar modes) only work on the bar.
 - **How it works**: waybar can't hide its built-in modules at runtime, so `bar-menu` generates
-  waybar's real config, `~/.cache/waybar/config.jsonc` (not in the repo), from `layouts.json`
+  waybar's real config, `~/.cache/waybar/config.jsonc` (not in the repo), from the layout files
   and `modules.jsonc`. It gets one bar per screen size: small screens by output name, everything
   else (`"!eDP-1", "*"`) as large. A small screen that's the only one in `hyprctl monitors` gets
   the Alone list. It then reloads waybar.
@@ -244,8 +244,14 @@ get two lock screens. The session also locks before sleep.
   kanshi switches layouts (each profile runs `bar-menu apply`), so plugging in a screen gets the
   right bar.
 - **Editing**:
-  - Item order lives in `layouts.json` → `sections`. Hidden items per size are in `hidden`;
-    the window edits that file, so your choices are in git.
+  - `layouts.json` (in git) holds the defaults: bar settings, `small_max_width`, item order
+    (`sections`) and hidden items per size (`hidden`).
+  - The window saves your order and hidden items to `layouts.local.json` next to it, which is
+    gitignored, so ticking boxes doesn't leave the repo with changes. It's written on your first
+    change; until then the defaults apply. Bar settings always come from the defaults.
+  - An item added to the defaults later still appears for you, after the item it follows in the
+    defaults (and hidden wherever the defaults hide it). Items removed from the defaults are
+    dropped. Delete `layouts.local.json` to go back to the defaults.
   - To add a bar item, define it in `modules.jsonc`, add it to a section in `layouts.json`,
     and give it a name, icon and click descriptions in `ITEMS` in `bin/.local/bin/bar-menu`.
   - Run `bar-menu apply` after editing by hand.

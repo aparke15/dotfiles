@@ -89,6 +89,41 @@ class BuildTests(unittest.TestCase):
         self.assertIn("tray", large["modules-right"])
         self.assertTrue(self.layout.is_symlink())
 
+    def test_small_screen_alone_copies_small_until_edited(self):
+        laptop = [{"name": "eDP-1", "width": 2560, "scale": 1.25}]
+        layout = json.loads(self.layout.read_text())
+        layout["hidden"].pop("small_alone", None)
+        layout["hidden"]["small"] = ["tray", "clock"]
+        self.layout.write_text(json.dumps(layout))
+
+        with patch.object(bar_menu, "monitors", return_value=laptop), \
+                patch.object(bar_menu, "reload"):
+            bar_menu.build()
+            alone, large = self.read_config()
+            self.assertEqual(alone["output"], ["eDP-1"])
+            self.assertNotIn("clock", alone["modules-right"])
+
+            bar_menu.set_shown("small_alone", "clock", True)
+            alone, _ = self.read_config()
+            self.assertIn("clock", alone["modules-right"])
+            self.assertNotIn("tray", alone["modules-right"])
+
+        hidden = json.loads(self.layout.read_text())["hidden"]
+        self.assertEqual(hidden["small"], ["tray", "clock"])   # the other column is untouched
+        self.assertEqual(hidden["small_alone"], ["tray"])
+
+    def test_small_screen_with_others_uses_small(self):
+        layout = json.loads(self.layout.read_text())
+        layout["hidden"]["small"] = ["clock"]
+        layout["hidden"]["small_alone"] = []
+        self.layout.write_text(json.dumps(layout))
+        monitors = [{"name": "eDP-1", "width": 2560, "scale": 1.25},
+                    {"name": "DP-1", "width": 2560, "scale": 1}]
+        with patch.object(bar_menu, "monitors", return_value=monitors):
+            bar_menu.build()
+        small, _ = self.read_config()
+        self.assertNotIn("clock", small["modules-right"])
+
     def test_failed_replace_preserves_config_and_removes_temporary_file(self):
         self.out.parent.mkdir()
         self.out.write_text("existing config")

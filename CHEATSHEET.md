@@ -198,7 +198,7 @@ The session name at the top left turns orange while tmux waits for that key.
 | set up a new monitor layout | `SUPER + P` → **Edit layouts…** (`hyprctl monitors` for names), then **Reload** |
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
 | reload the bar / notifications | `bar-menu apply` (or `pkill -SIGUSR2 waybar`) / `swaync-client -R && swaync-client -rs` |
-| hide, show or reorder bar items | `SUPER + A` → **Taskbar options**: tick or untick (separately for small and large screens), drag rows to reorder. Click a row to use an item that's hidden from the bar |
+| hide, show or reorder bar items | `SUPER + A` → **Taskbar options**: tick or untick (separately for large screens, and for small screens with others or alone), drag rows to reorder. Click a row to use an item that's hidden from the bar |
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 

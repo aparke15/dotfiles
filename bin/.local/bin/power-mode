@@ -5,28 +5,57 @@
   plugged   on AC, laptop screen only
   battery   on battery
 
-  power-mode               print the mode
-  power-mode is MODE...    exit 0 if the mode is one of these (hypridle's condition_cmd)
-  power-mode watch         follow the mode for this session (started from hyprland.lua)
+  power-mode                      print the mode
+  power-mode is MODE...           exit 0 if the mode is one of these (hypridle's condition_cmd)
+  power-mode watch                follow the mode for this session (started from hyprland.lua)
+  power-mode idle                 become hypridle, with your idle times (started from hyprland.lua)
+  power-mode settings             the mode, what each one does, and which you've changed, as JSON
+  power-mode set MODE KEY VALUE   change it: dim, lock, screen_off or suspend (minutes, 0 = never),
+                                  effects (on / off), brightness (limit in %, 100 = no limit)
+  power-mode reset MODE           back to the defaults below
 
-On a change, watch turns blur and animations off on battery and back on with AC (through
-power_effects() in hyprland.lua), caps the laptop screen's brightness on battery and gives it back
-when AC returns, and refreshes the battery popup. The TLP profile is picked as root, by
-power-mode-tlp in /usr/local/bin (system/), which udev runs on the same changes.
+The Power modes popup (modes-menu) is the usual way to change these. Only what differs from
+DEFAULTS is saved, in ~/.config/hypr/power-modes.local.json (gitignored).
+
+On a change of mode or settings, watch turns blur and animations on or off (through
+power_effects() in hyprland.lua), limits the laptop screen's brightness or gives it back, restarts
+hypridle if the idle times changed, and refreshes the battery popup. The TLP profile is picked as
+root, by power-mode-tlp in /usr/local/bin (system/), which udev runs on the same changes.
 """
+from contextlib import suppress
 import glob
+import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
 
 SYS = "/sys"
 MODES = ("docked", "plugged", "battery")
-LABELS = {"docked": "Docked", "plugged": "Plugged in", "battery": "On battery"}
+# what each mode does. hypridle.conf spells out the same idle times: change both (a test compares them)
+DEFAULTS = {
+    "docked": {"dim": 0, "lock": 30, "screen_off": 35, "suspend": 0, "effects": True, "brightness": 100},
+    "plugged": {"dim": 0, "lock": 15, "screen_off": 0, "suspend": 0, "effects": True, "brightness": 100},
+    "battery": {"dim": 5, "lock": 15, "screen_off": 60, "suspend": 120, "effects": False, "brightness": 50},
+}
+DPMS = "hyprctl dispatch 'hl.dsp.dpms({ action = \"%s\" })'"
+IDLE = {   # setting: (on-timeout, on-resume)
+    "dim": ("~/.local/bin/hypr-dim.sh dim", "~/.local/bin/hypr-dim.sh restore"),
+    "lock": ("pidof hyprlock || hyprlock --grace 2", ""),
+    "screen_off": (DPMS % "off", DPMS % "on"),
+    "suspend": ("systemctl suspend", ""),
+}
+MAX_MINUTES = 24 * 60
 INTERNAL = ("eDP", "LVDS", "DSI", "Writeback")  # connectors that aren't an external screen
 POLL = 3            # seconds between checks: a few sysfs reads, cheap enough to poll
-BATTERY_CAP = 50    # % brightness on battery, if it was brighter
 BIN = os.path.expanduser("~/.local/bin")
+HYPR = os.path.expanduser("~/.config/hypr")
+LOCAL = f"{HYPR}/power-modes.local.json"
+IDLE_CONF = f"{HYPR}/hypridle.conf"
+IDLE_OUT = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                        "power-mode/hypridle.conf")
 
 
 def runtime(name):
@@ -68,7 +97,123 @@ def run(*cmd):
         return subprocess.CompletedProcess(cmd, 127, "", "")
 
 
-# ---- brightness: cap on battery, give it back on AC ----
+# ---- settings ----
+
+def valid(key, value):
+    if key == "effects":
+        return isinstance(value, bool)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return False
+    return 1 <= value <= 100 if key == "brightness" else 0 <= value <= MAX_MINUTES
+
+
+def settings():
+    """DEFAULTS with your changes over them. anything unusable in the file is ignored"""
+    try:
+        with open(LOCAL) as f:
+            mine = json.load(f)
+    except (OSError, ValueError):
+        mine = {}
+    out = {}
+    for m, default in DEFAULTS.items():
+        changes = mine.get(m) if isinstance(mine, dict) else None
+        changes = changes if isinstance(changes, dict) else {}
+        out[m] = {k: changes[k] if k in changes and valid(k, changes[k]) else v
+                  for k, v in default.items()}
+    return out
+
+
+def write(path, text):
+    """replace path in one step, so a reader never sees half a file"""
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+
+
+def save(new):
+    changes = {m: {k: v for k, v in new[m].items() if v != DEFAULTS[m][k]} for m in MODES}
+    changes = {m: c for m, c in changes.items() if c}
+    if changes:
+        write(LOCAL, json.dumps(changes, indent=2) + "\n")
+    else:
+        with suppress(FileNotFoundError):
+            os.unlink(LOCAL)
+
+
+def parse(key, text):
+    """a value from the command line, or None if it isn't one"""
+    if key == "effects":
+        return {"on": True, "off": False}.get(text)
+    value = int(text) if text.isascii() and text.isdigit() else None
+    return value if valid(key, value) else None
+
+
+# ---- idle: hypridle, with your times ----
+
+def idle_times(conf):
+    return {m: {k: conf[m][k] for k in IDLE} for m in MODES}
+
+
+def listeners(conf):
+    """[(seconds, modes, setting)]. each time also covers the modes whose own time is already past,
+    so undocking while idle still locks"""
+    out = []
+    for key in IDLE:
+        for minutes in sorted({conf[m][key] for m in MODES} - {0}):
+            out.append((minutes * 60, [m for m in MODES if 0 < conf[m][key] <= minutes], key))
+    return sorted(out, key=lambda x: x[0])
+
+
+def idle_config(conf, base):
+    """hypridle.conf's general section, with listeners for these settings"""
+    general = re.split(r"^listener\b", base, maxsplit=1, flags=re.M)[0]
+    out = ["# generated by power-mode from hypridle.conf and power-modes.local.json; edits are lost", general]
+    for seconds, modes, key in listeners(conf):
+        on_timeout, on_resume = IDLE[key]
+        out += ["listener {", f"  timeout = {seconds}"]
+        if len(modes) < len(MODES):
+            out.append(f"  condition_cmd = ~/.local/bin/power-mode is {' '.join(modes)}")
+        out.append(f"  on-timeout = {on_timeout}")
+        if on_resume:
+            out.append(f"  on-resume = {on_resume}")
+        out += ["}", ""]
+    return "\n".join(out)
+
+
+def idle_command():
+    """the hypridle to run: plain with the default times, or if the generated config can't be written"""
+    conf = settings()
+    if idle_times(conf) == idle_times(DEFAULTS):
+        return ["hypridle"]
+    try:
+        with open(IDLE_CONF) as f:
+            write(IDLE_OUT, idle_config(conf, f.read()))
+    except OSError as e:
+        print(f"power-mode: {e}; using the default idle times", file=sys.stderr)
+        return ["hypridle"]
+    return ["hypridle", "-c", IDLE_OUT]
+
+
+def restart_idle():
+    run("pkill", "-x", "hypridle")
+    for _ in range(20):   # it lets go of its idle inhibitor lock on the way out
+        if run("pgrep", "-x", "hypridle").returncode:
+            break
+        time.sleep(0.1)
+    # setsid -f: not our child, so it outlives us and never lingers as a zombie
+    subprocess.run(["setsid", "-f", f"{BIN}/power-mode", "idle"], stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- brightness: limit it in some modes, give it back in the others ----
 
 def backlight():
     devs = sorted(glob.glob(f"{SYS}/class/backlight/*"))
@@ -83,44 +228,52 @@ def brightness(dev):
         return None, None
 
 
-def cap_brightness():
+def limit_brightness(percent):
+    """bring the laptop screen down to the limit, or back up to where it was before we did"""
     dev = backlight()
     cur, top = brightness(dev) if dev else (None, None)
     if not cur or not top:
         return
-    cap = top * BATTERY_CAP // 100
-    if cur > cap:
-        with open(runtime("power-mode-brightness"), "w") as f:
-            f.write(f"{dev}:{cur}:{cap}\n")
-        run("brightnessctl", "-q", f"--device={dev}", "set", str(cap))
-
-
-def restore_brightness():
-    saved = runtime("power-mode-brightness")
-    try:
-        dev, before, cap = read(saved).split(":")
-        os.remove(saved)
-    except (ValueError, OSError):
-        return
-    cur, _ = brightness(dev)
-    if str(cur) == cap:  # only if it's still where we put it: a level you picked since stays
-        run("brightnessctl", "-q", f"--device={dev}", "set", before)
+    saved, want = runtime("power-mode-brightness"), cur
+    with suppress(ValueError):
+        saved_dev, before, ours = read(saved).split(":")
+        if saved_dev == dev and str(cur) == ours:   # a level you picked since stays
+            want = int(before)
+    new = min(want, max(1, top * percent // 100))
+    if new < want:
+        with open(saved, "w") as f:
+            f.write(f"{dev}:{want}:{new}\n")
+    else:
+        with suppress(FileNotFoundError):
+            os.remove(saved)
+    if new != cur:
+        run("brightnessctl", "-q", f"--device={dev}", "set", str(new))
 
 
 # ---- applying a mode ----
 
-def apply(new, old):
-    """called on a change of mode. old is None for the first check of the session."""
-    battery, was_battery = new == "battery", old == "battery"
-    if old is not None and battery != was_battery:
-        # a reload of hyprland.lua picks the effects itself, so the first check leaves them alone
-        # (eval also empties hyprctl configerrors, which sys-update's login check reads)
-        run("hyprctl", "eval", f"power_effects({'true' if battery else 'false'})")
-    if battery and not was_battery:
-        cap_brightness()
-    elif was_battery and not battery:
-        restore_brightness()
-    run(f"{BIN}/battery-menu", "refresh")
+def shown_effects():
+    """whether Hyprland has blur and animations on now: True, False, or None if they differ"""
+    states = set()
+    for option in ("decoration:blur:enabled", "animations:enabled"):
+        first = run("hyprctl", "getoption", option).stdout.split("\n")[0].split()
+        states.add(first[-1] in ("true", "1") if first else None)
+    return states.pop() if len(states) == 1 else None
+
+
+def set_effects(on):
+    # hyprland.lua reads this when it loads, so a reload keeps the mode's effects
+    with open(runtime("power-mode-effects"), "w") as f:
+        f.write("on\n" if on else "off\n")
+    # only when needed: eval also empties hyprctl configerrors, which sys-update's login check reads
+    if shown_effects() is not on:
+        run("hyprctl", "eval", f"power_effects({'false' if on else 'true'})")
+
+
+def apply(conf):
+    """conf: the settings of the mode we're in"""
+    set_effects(conf["effects"])
+    limit_brightness(conf["brightness"])
 
 
 def watch():
@@ -131,13 +284,38 @@ def watch():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return  # already watching (hyprctl reload doesn't re-run autostart, a second login might)
-    last = None
+    last_mode = last_conf = None
+    idle = idle_times(settings())
     while True:
-        now = mode()
-        if now != last:
-            apply(now, last)
-            last = now
+        now, conf = mode(), settings()
+        if (now, conf[now]) != (last_mode, last_conf):
+            apply(conf[now])
+        if now != last_mode:
+            run(f"{BIN}/battery-menu", "refresh")
+        last_mode, last_conf = now, conf[now]
+        if idle_times(conf) != idle:
+            idle = idle_times(conf)
+            restart_idle()
         time.sleep(POLL)
+
+
+def change(args):
+    """set MODE KEY VALUE, or reset MODE. False if the arguments make no sense"""
+    import fcntl
+
+    if len(args) not in (1, 3) or args[0] not in MODES:
+        return False
+    value = None
+    if len(args) == 3:
+        value = parse(args[1], args[2]) if args[1] in DEFAULTS[args[0]] else None
+        if value is None:
+            return False
+    with open(runtime("power-mode-settings.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        conf = settings()
+        conf[args[0]] = dict(DEFAULTS[args[0]]) if len(args) == 1 else {**conf[args[0]], args[1]: value}
+        save(conf)
+    return True
 
 
 def main():
@@ -148,6 +326,15 @@ def main():
         sys.exit(0 if mode() in args else 1)
     elif cmd == "watch":
         watch()
+    elif cmd == "idle":
+        command = idle_command()
+        os.execvp(command[0], command)
+    elif cmd == "settings":
+        conf = settings()
+        print(json.dumps({"mode": mode(), "modes": conf,
+                          "changed": [m for m in MODES if conf[m] != DEFAULTS[m]]}))
+    elif (cmd, len(args)) in (("set", 3), ("reset", 1)) and change(args):
+        pass
     else:
         print(__doc__, file=sys.stderr)
         sys.exit(2)

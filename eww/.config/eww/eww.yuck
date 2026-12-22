@@ -300,7 +300,80 @@
       (profile-btn :id "balanced" :label "Balanced")
       (profile-btn :id "power-saver" :label "Saver"))
     (label :class "muted" :halign "start" :wrap true
-           :text {battery.profile_note})))
+           :text {battery.profile_note})
+    (button :class "summary" :onclick "~/.local/bin/bar-popup open modes &"
+      (box :space-evenly false :spacing 10
+        (label :class "summary-icon" :text "󰒓")
+        (label :halign "start" :hexpand true :text "Power modes")
+        (label :class "muted" :text "󰅂")))))
+
+;; ------------------------------------------------ power modes (data from ~/.local/bin/modes-menu)
+;; what docked / plugged in / on battery each do. modes_tab: the mode being edited
+(defvar modes_tab "docked")
+(defvar modes '{"current": "docked", "profiles_ok": false, "note": "", "modes": {"docked": {"profile": "", "dim": "", "lock": "", "screen_off": "", "suspend": "", "effects": true, "brightness": "", "changed": false}}}')
+
+(defwindow popup-modes
+  :geometry (geometry :width "380px" :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (modes-popup))
+
+(defwidget mode-tab [id label]
+  ;; on: the tab you're looking at. picked: the mode the laptop is in now
+  (button :class "seg ${modes_tab == id ? 'on' : modes.current == id ? 'picked' : ''}"
+          :onclick "eww update modes_tab=${id} &"
+    label))
+
+(defwidget mode-profile [id label]
+  (button :class "seg ${modes.modes[modes_tab].profile == id ? 'on' : ''}"
+          :active {modes.profiles_ok}
+          :onclick "~/.local/bin/modes-menu profile ${modes_tab} ${id} &"
+    label))
+
+(defwidget mode-step [key label value]
+  (box :space-evenly false :spacing 4
+    (label :halign "start" :hexpand true :text label)
+    (button :class "step" :onclick "~/.local/bin/modes-menu step ${modes_tab} ${key} down &" "󰍴")
+    (label :class "step-value" :width 72 :text value)
+    (button :class "step" :onclick "~/.local/bin/modes-menu step ${modes_tab} ${key} up &" "󰐕")))
+
+(defwidget modes-popup []
+  (box :class "popup" :orientation "v" :space-evenly false :spacing 10
+    (label :class "popup-title" :halign "start" :text "Power modes")
+    (box :class "segments" :space-evenly true
+      (mode-tab :id "docked" :label "Docked")
+      (mode-tab :id "plugged" :label "Plugged in")
+      (mode-tab :id "battery" :label "Battery"))
+    (label :class "muted" :halign "start"
+           :text {modes_tab == "docked" ? "On AC with an external screen" : modes_tab == "plugged" ? "On AC, laptop screen only" : "Whenever AC is unplugged"})
+
+    (label :class "section" :halign "start" :text "POWER PROFILE")
+    (box :class "segments" :space-evenly true
+      (mode-profile :id "performance" :label "Perf")
+      (mode-profile :id "balanced" :label "Balanced")
+      (mode-profile :id "power-saver" :label "Saver"))
+    (label :class "muted" :halign "start" :wrap true :visible {modes.note != ""} :text {modes.note})
+
+    (label :class "section" :halign "start" :text "WHEN IDLE FOR")
+    (box :orientation "v" :space-evenly false :spacing 6
+      (mode-step :key "dim" :label "Dim laptop screen" :value {modes.modes[modes_tab].dim})
+      (mode-step :key "lock" :label "Lock" :value {modes.modes[modes_tab].lock})
+      (mode-step :key "screen_off" :label "Screens off" :value {modes.modes[modes_tab].screen_off})
+      (mode-step :key "suspend" :label "Suspend" :value {modes.modes[modes_tab].suspend}))
+
+    (label :class "section" :halign "start" :text "DISPLAY")
+    (box :orientation "v" :space-evenly false :spacing 6
+      (box :space-evenly false
+        (label :halign "start" :hexpand true :text "Blur and animations")
+        (button :class "switch ${modes.modes[modes_tab].effects ? 'on' : ''}"
+                :onclick "~/.local/bin/modes-menu effects ${modes_tab} &"
+          {modes.modes[modes_tab].effects ? "On" : "Off"}))
+      (mode-step :key "brightness" :label "Laptop brightness limit" :value {modes.modes[modes_tab].brightness}))
+
+    (button :class "footer-btn" :active {modes.modes[modes_tab].changed}
+            :onclick "~/.local/bin/modes-menu reset ${modes_tab} &"
+      {modes.modes[modes_tab].changed ? "Reset this mode to defaults" : "Using the defaults"})))
 
 ;; ------------------------------------------------ quick settings (SUPER + A, bar button)
 ;; data: ~/.local/bin/quick-menu (variable "qs") plus the audio and battery variables above

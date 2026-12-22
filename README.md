@@ -185,8 +185,9 @@ Scripts in `bin/.local/bin/`:
 | `bluetooth-menu` | bluetooth popup | on/off, paired devices (connect, disconnect, forget), scanning and pairing, over BlueZ's D-Bus API |
 | `power-menu` | `SUPER + SHIFT + P`, waybar power button | opens/closes the eww power menu and runs its actions |
 | `wofi-power` | `power-menu` | plain wofi power menu, used when eww isn't installed |
-| `hypr-dim.sh` | hypridle | dims the screen to 20% on battery, restores the previous level |
-| `power-mode` | login, hypridle, battery popup | docked / plugged in / on battery: [Power modes](#power-modes) |
+| `hypr-dim.sh` | hypridle | dims the laptop screen to 20%, restores the previous level |
+| `power-mode` | login, hypridle, popups | docked / plugged in / on battery, what each does, and starting hypridle with those times: [Power modes](#power-modes) |
+| `modes-menu` | Power modes popup (from the battery popup) | shows and changes what each [power mode](#power-modes) does |
 
 ## How the desktop fits together
 
@@ -194,7 +195,8 @@ Scripts in `bin/.local/bin/`:
 swaync, the eww daemon, kanshi, `power-mode watch`, clipboard history (`wl-paste --watch cliphist-store`), and the post-update health
 check. It also loads the Hyprspace plugin.
 
-**Idle** (`hypridle.conf`), by [power mode](#power-modes):
+**Idle** (`hypridle.conf`), by [power mode](#power-modes). These are the defaults; the Power modes
+popup changes them:
 
 | After | Docked | Plugged in | On battery |
 |---|---|---|---|
@@ -306,6 +308,7 @@ guarded, so you never get two lock screens.
   - the TLP power profile: **Auto** follows the [power mode](#power-modes) (docked, plugged in,
     on battery), and the profile it has picked gets an outline; Performance, Balanced or Saver
     stay pinned until reboot
+  - **Power modes** opens the popup that changes what each [mode](#power-modes) does
   - these buttons need root, so they close the popup and ask for your password with `pkexec`
   - the data refreshes every 3 seconds while it's open
 - **Quick settings** (`SUPER + A` or the bar's settings icon), pinned to the right edge:
@@ -488,12 +491,27 @@ work for the root side, which runs without a desktop:
 - **Plugged in**: on AC, laptop screen only.
 - **On battery**.
 
+The defaults:
+
 | | Docked | Plugged in | On battery |
 |---|---|---|---|
 | TLP profile | performance | balanced | power-saver |
 | Idle | lock at 30 min, screens off at 35 | lock at 15 | dim, lock, screen off, suspend (above) |
 | Blur and animations | on | on | off |
 | Laptop brightness | as you set it | as you set it | capped at 50%, given back when AC returns |
+
+**To change them**: battery icon → **Power modes** (or `bar-popup open modes`), with a tab per mode.
+The outlined tab is the mode you're in now.
+
+- Idle times, effects and the brightness limit apply within about 3 seconds. Only what differs from
+  the defaults is saved, in `~/.config/hypr/power-modes.local.json` (gitignored). **Reset this mode
+  to defaults** drops a mode's changes. `power-mode set MODE KEY VALUE` does the same from a
+  terminal, and takes values between the popup's steps.
+- The power profile asks for your password: `power-mode-tlp set` keeps it in
+  `/etc/power-mode-tlp.conf`, which only root can write. The buttons are off until
+  `system-setup.sh` has installed a `power-mode-tlp` that can do this.
+- The defaults are `DEFAULTS` in `power-mode`, plus the same idle times in `hypridle.conf` (a test
+  compares them) and the profiles in `power-mode-tlp`.
 
 - **TLP** needs root, so `power-mode-tlp` (in `/usr/local/bin`, from `system/`) sets it.
   `power-mode-tlp.service` runs it at boot and after resume, and a udev rule
@@ -502,12 +520,17 @@ work for the root side, which runs without a desktop:
   AC/battery switch stays out of the way. Until `system-setup.sh` has installed it, TLP switches
   between its AC and battery settings by itself, as before.
 - **The desktop side** is `power-mode watch`, started at login. It checks every 3 seconds. When
-  AC comes or goes it calls `power_effects()` in `hyprland.lua` through `hyprctl eval`, and caps or
-  gives back the brightness. The brightness only comes back if it's still at the cap, so a level
-  you picked on battery stays. `hyprland.lua` also picks the effects itself on every load, so
+  the mode or its settings change it calls `power_effects()` in `hyprland.lua` through
+  `hyprctl eval`, and caps or gives back the brightness. The brightness only comes back if it's
+  still at the cap, so a level you picked on battery stays. It notes the effects in
+  `$XDG_RUNTIME_DIR/power-mode-effects`, which `hyprland.lua` reads on every load, so
   `hyprctl reload` gets them right.
-- **hypridle** asks `power-mode is <mode>...` in each listener's `condition_cmd`, when the
-  timeout is reached.
+- **hypridle** is started by `power-mode idle`. With the default times it runs `hypridle.conf` as it
+  is. Otherwise it runs `~/.cache/power-mode/hypridle.conf`: the general section of
+  `hypridle.conf` with listeners for your times. `power-mode watch` restarts it when a time changes.
+- Each listener asks `power-mode is <mode>...` in its `condition_cmd` when its timeout is reached.
+  It also covers the modes whose own time has already passed, so undocking while idle still locks
+  at the next lock time of any mode.
 - **Pinning**: the battery popup's Perf / Balanced / Saver (or the quick settings **Power saver**
   tile) pin a profile until reboot. **Auto** follows the mode again. Only the TLP profile is
   pinned: idle, effects and brightness still follow the mode.

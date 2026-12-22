@@ -2,23 +2,8 @@
 set -euo pipefail
 
 # usage: hypr-dim.sh dim|restore
+# hypridle runs it, only in the power modes that dim (its condition_cmd)
 act="${1:-dim}"
-
-# detect ac online (1=ac, 0=battery)
-ac_path="/sys/class/power_supply/AC/online"
-if [[ ! -f "$ac_path" ]]; then
-  # fallback scan if ac is named oddly
-  for d in /sys/class/power_supply/*/online; do
-    [[ -e "$d" ]] || continue
-    base="$(basename "$(dirname "$d")")"
-    if [[ "$base" =~ ^AC|ACAD|AC0$ ]]; then
-      ac_path="$d"
-      break
-    fi
-  done
-fi
-ac_val="0"
-[[ -f "$ac_path" ]] && ac_val="$(cat "$ac_path" 2>/dev/null || echo 0)"
 
 # panel backlight via sysfs; fallback name
 dev=""
@@ -31,16 +16,17 @@ state="${XDG_RUNTIME_DIR:-/run/user/$UID}/.hypridle-bright"
 
 case "$act" in
   dim)
-    # only dim on battery; on AC there is nothing to save or lower
-    if [[ "$ac_val" == "1" ]]; then
+    cur="$(brightnessctl --device="$dev" g)"
+    low=$(( $(brightnessctl --device="$dev" m) / 5 ))
+    # already that dim, by hand or by an earlier timer: nothing to save or lower
+    if ((cur <= low)); then
       exit 0
     fi
-    cur="$(brightnessctl --device="$dev" g)"
     printf "%s:%s\n" "$dev" "$cur" > "$state"
-    brightnessctl --device="$dev" set 20%
+    brightnessctl --device="$dev" set "$low"
     ;;
   restore)
-    # restore regardless of AC state, but only if we actually dimmed earlier;
+    # in any mode, but only if we actually dimmed earlier;
     # with no saved state this is a no-op (never force a hardcoded level)
     if [[ -f "$state" ]]; then
       IFS=: read -r sdev cur < "$state"

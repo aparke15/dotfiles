@@ -192,6 +192,7 @@ The session name at the top left turns orange while tmux waits for that key.
 | stop the screen locking (presentation, download) | `SUPER + A` → **Keep awake** (turn it off after) |
 | save battery / go faster | battery icon → power profile **Saver** / **Perf** (**Auto** to go back to following docked / plugged in / battery) |
 | see which power mode it's in | `power-mode` (docked, plugged, battery) |
+| change idle times, effects, brightness limit or profile for docked / plugged in / battery | battery icon → **Power modes** |
 | change wallpaper | replace `~/Pictures/wallpapers/current.jpg`, then `SUPER + SHIFT + B` |
 | get my windows back after a reboot | restart or log out from the power menu (with **Reopen windows at next login** on) or `sys-update`: they come back on their own. Otherwise `SUPER + A` → restore icon (or `session restore`) |
 | switch monitor layout | `SUPER + P` → pick one (e.g. **Monitor only** with the lid closed) |

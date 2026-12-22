@@ -201,6 +201,16 @@ $red: #fb4934;
   &.picked { box-shadow: inset 0 0 0 1px $yellow; color: $fg; }   // the profile Auto picked
 }
 
+// ---------------------------------------------------------------- power modes popup
+.step {
+  min-width: 26px;
+  padding: 3px 0;
+  border-radius: 8px;
+  background-color: $bg1;
+  &:hover { background-color: $bg2; }
+}
+.step-value { color: $yellow; font-size: 12px; }
+
 // ---------------------------------------------------------------- quick settings
 .icon-btn.power { color: $red; }
 

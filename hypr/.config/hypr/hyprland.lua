@@ -145,25 +145,32 @@ hl.animation({ leaf = "fade",       enabled = true, speed = 5, bezier = "ease" }
 hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "ease", style = "slide" })
 
 ------------------------------
--- battery: no blur or animations
+-- power modes: no blur or animations on battery
 ------------------------------
--- picked from the AC state on every load. when AC comes or goes, power-mode watch (autostart) calls
--- this through hyprctl eval. a global, so eval can see it
-function power_effects(on_battery)
+-- power-mode watch (autostart) calls this through hyprctl eval when the mode or its settings change,
+-- and notes the answer in a file for the next load. a global, so eval can see it
+function power_effects(off)
     hl.config({
-        decoration = { blur = { enabled = not on_battery } },
-        animations = { enabled = not on_battery },
+        decoration = { blur = { enabled = not off } },
+        animations = { enabled = not off },
     })
 end
 
-local function on_battery_now()
-    local f = io and io.open("/sys/class/power_supply/AC/online")
-    if not f then return false end   -- no AC supply to read: effects stay on
-    local online = f:read("*l")
+local function first_line(path)
+    local f = io and io.open(path)
+    if not f then return nil end
+    local line = f:read("*l")
     f:close()
-    return online == "0"
+    return line
 end
-power_effects(on_battery_now())
+
+local function effects_off()
+    local noted = first_line((os.getenv("XDG_RUNTIME_DIR") or "") .. "/power-mode-effects")
+    if noted then return noted == "off" end
+    -- first login since boot: go by AC, and watch corrects it if you've changed the settings
+    return first_line("/sys/class/power_supply/AC/online") == "0"
+end
+power_effects(effects_off())
 
 ------------------------------
 -- touchpad gestures
@@ -242,13 +249,13 @@ hl.on("hyprland.start", function()
     }']])
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("hyprpaper")
-    hl.exec_cmd("hypridle")
+    hl.exec_cmd("power-mode idle")   -- hypridle, with the idle times from the Power modes popup
 
     -- essentials: bar, notifications, widgets, displays
     hl.exec_cmd("bar-menu start")   -- waybar, with the config built from layouts.json
     hl.exec_cmd("eww daemon")
     hl.exec_cmd("kanshi")
-    hl.exec_cmd("power-mode watch")   -- docked / plugged in / battery: effects, brightness
+    hl.exec_cmd("power-mode watch")   -- docked / plugged in / battery: effects, brightness, idle times
     -- hl.exec_cmd("sh -lc 'sleep 1; wallpaper-apply'")
 
     -- clipboard history (read by cliphist list), without what password managers mark as secret

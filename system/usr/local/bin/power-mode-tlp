@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # picks TLP's power profile for the power mode (power-mode in ~/.local/bin describes the modes):
-#   docked → performance, plugged in → balanced, on battery → power-saver
+#   docked → performance, plugged in → balanced, on battery → power-saver, unless you've chosen others
+#   (kept in /etc/power-mode-tlp.conf as mode=profile lines, which only root can write)
 # run as root: by power-mode-tlp.service at boot and after resume, which udev starts when AC or a
-# screen is plugged in or out, and by the battery popup (pkexec) to pin a profile or go back to Auto.
+# screen is plugged in or out, and by the battery and Power modes popups (pkexec).
 #   power-mode-tlp apply          the mode's profile, or the pinned one
 #   power-mode-tlp pin PROFILE    keep performance, balanced or power-saver until reboot or auto
 #   power-mode-tlp auto           forget the pin and follow the mode again
+#   power-mode-tlp set MODE PROFILE   use this profile in docked, plugged or battery from now on
+#   power-mode-tlp profiles       print each mode's profile
 #   power-mode-tlp mode           print the mode
 # every tlp PROFILE puts TLP in manual mode, so its own AC/battery switching stays out of the way.
 set -euo pipefail
@@ -13,6 +16,7 @@ set -euo pipefail
 sys="${POWER_MODE_SYS:-/sys}"                     # only set by the tests
 pin="${POWER_MODE_RUN:-/run}/power-mode-tlp.pin"
 tlp_run="${POWER_MODE_RUN:-/run}/tlp"
+conf="${POWER_MODE_ETC:-/etc}/power-mode-tlp.conf"
 settle="${POWER_MODE_SETTLE:-2}"
 
 # same rules as power-mode: keep the two in step
@@ -43,13 +47,32 @@ mode() {
   fi
 }
 
-wanted() {
-  if [[ -f "$pin" ]]; then cat "$pin"; return; fi
-  case "$(mode)" in
+is_profile() { case "$1" in performance | balanced | power-saver) ;; *) return 1 ;; esac; }
+
+# a mode's profile: the last valid line for it in the conf, or the default
+profile_for() {
+  local key value found=
+  if [[ -r "$conf" ]]; then
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+      if [[ "$key" == "$1" ]] && is_profile "$value"; then found="$value"; fi
+    done < "$conf"
+  fi
+  if [[ -n "$found" ]]; then echo "$found"; return; fi
+  case "$1" in
     docked) echo performance ;;
     plugged) echo balanced ;;
     *) echo power-saver ;;
   esac
+}
+
+profiles() {
+  local m
+  for m in docked plugged battery; do echo "$m=$(profile_for "$m")"; done
+}
+
+wanted() {
+  if [[ -f "$pin" ]]; then cat "$pin"; return; fi
+  profile_for "$(mode)"
 }
 
 # TLP notes the profile it applied (0 performance, 1 balanced, 2 power-saver) in last_pwr
@@ -68,6 +91,7 @@ set_profile() {
 
 case "${1:-}" in
   mode) mode ;;
+  profiles) profiles ;;
   apply)
     # udev sends a burst of events while a dock connects: let it settle, then re-check in case the
     # mode changed while tlp ran (a start request merges into the run that's in progress)
@@ -79,8 +103,18 @@ case "${1:-}" in
     done
     ;;
   pin)
-    case "${2:-}" in performance | balanced | power-saver) ;; *) echo "usage: $0 pin performance|balanced|power-saver" >&2; exit 2 ;; esac
+    is_profile "${2:-}" || { echo "usage: $0 pin performance|balanced|power-saver" >&2; exit 2; }
     printf '%s\n' "$2" > "$pin"
+    set_profile
+    ;;
+  set)
+    case "${2:-}" in docked | plugged | battery) ;; *) set -- set "" "" ;; esac
+    is_profile "${3:-}" || { echo "usage: $0 set docked|plugged|battery performance|balanced|power-saver" >&2; exit 2; }
+    new="$(profiles | sed "s/^$2=.*/$2=$3/")"
+    tmp="$(mktemp "$conf.XXXXXX")"
+    { echo "# TLP profile per power mode, written by power-mode-tlp set (Power modes popup)"; echo "$new"; } > "$tmp"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$conf"
     set_profile
     ;;
   auto)
@@ -88,7 +122,7 @@ case "${1:-}" in
     set_profile
     ;;
   *)
-    echo "usage: $0 apply | pin PROFILE | auto | mode" >&2
+    echo "usage: $0 apply | pin PROFILE | auto | set MODE PROFILE | profiles | mode" >&2
     exit 2
     ;;
 esac

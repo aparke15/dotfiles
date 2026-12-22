@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Data and actions for the eww Power modes popup (opened from the battery popup, or by
+bar-popup open modes): what the laptop does docked, plugged in and on battery.
+
+  modes-menu refresh                 push state to eww (variable "modes"), on the current mode's tab
+  modes-menu open                    keep refreshing every few seconds while the popup is open
+  modes-menu step MODE KEY up|down   next longer / shorter time (dim, lock, screen_off, suspend) or
+                                     higher / lower brightness limit
+  modes-menu effects MODE            blur and animations on / off
+  modes-menu profile MODE PROFILE    the mode's TLP profile                (asks for password)
+  modes-menu reset MODE              back to the defaults   (asks if the profile was changed too)
+
+power-mode keeps the settings, and its watch applies them within a few seconds. TLP profiles are
+kept by power-mode-tlp, as root.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+BIN = os.path.expanduser("~/.local/bin")
+HELPER = "/usr/local/bin/power-mode-tlp"
+PIN = "/run/power-mode-tlp.pin"
+MODES = {"docked": "Docked", "plugged": "Plugged in", "battery": "On battery"}
+PROFILES = {"docked": "performance", "plugged": "balanced", "battery": "power-saver"}   # the defaults
+TIMES = ("dim", "lock", "screen_off", "suspend")
+MINUTES = [1, 2, 3, 5, 10, 15, 20, 25, 30, 35, 45, 60, 90, 120, 180, 240, 0]   # 0: never, past the longest
+PERCENTS = list(range(10, 101, 10))
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    except OSError:
+        return subprocess.CompletedProcess(cmd, 127, "", "")
+
+
+def settings():
+    return json.loads(run(f"{BIN}/power-mode", "settings").stdout)
+
+
+def profiles():
+    """each mode's TLP profile, or None if the installed helper can't say (missing, or too old)"""
+    r = run(HELPER, "profiles")
+    found = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    return found if r.returncode == 0 and set(found) == set(MODES) else None
+
+
+def time_label(minutes):
+    if not minutes:
+        return "Never"
+    return f"{minutes} min" if minutes < 60 else f"{minutes / 60:g} h" if minutes % 30 == 0 \
+        else f"{minutes // 60} h {minutes % 60}"
+
+
+def step(key, value, up):
+    """the next value on the list. one set by hand can sit between two of them"""
+    if key == "brightness":
+        steps, now = PERCENTS, value
+    else:
+        steps, now = MINUTES, value or float("inf")
+    size = [s if s or key == "brightness" else float("inf") for s in steps]
+    if up:
+        return next((s for s, n in zip(steps, size) if n > now), value)
+    return next((s for s, n in zip(reversed(steps), reversed(size)) if n < now), value)
+
+
+def state():
+    conf, prof = settings(), profiles()
+    if prof is None:
+        note = "To change, run scripts/system-setup.sh once"
+    elif os.path.exists(PIN):
+        note = "Pinned in the battery popup; applies on Auto"
+    else:
+        note = ""
+    modes = {}
+    for m, c in conf["modes"].items():
+        p = (prof or PROFILES)[m]
+        modes[m] = {**{k: time_label(c[k]) for k in TIMES}, "effects": c["effects"], "profile": p,
+                    "brightness": f"{c['brightness']}%" if c["brightness"] < 100 else "No limit",
+                    "changed": m in conf["changed"] or p != PROFILES[m]}
+    return {"current": conf["mode"], "profiles_ok": prof is not None, "note": note, "modes": modes}
+
+
+def push(tab=False):
+    s = state()
+    run("eww", "update", f"modes={json.dumps(s)}", *([f"modes_tab={s['current']}"] if tab else []))
+
+
+def popup_open():
+    return any(line.startswith("popup-modes:") for line in run("eww", "active-windows").stdout.splitlines())
+
+
+def set_profile(mode, profile):
+    """as root. the popup closes first, so it doesn't cover the password dialog"""
+    run(f"{BIN}/bar-popup", "close")
+    r = run("pkexec", HELPER, "set", mode, profile)
+    if r.returncode == 0:
+        run("notify-send", "-a", "battery", f"{MODES[mode]}: {profile} profile")
+        run(f"{BIN}/battery-menu", "refresh")
+    elif r.returncode not in (126, 127):   # password dialog cancelled / not authorized
+        msg = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["failed"]
+        run("notify-send", "-a", "battery", "-u", "critical", "Power modes: failed", msg[0])
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else "refresh"), sys.argv[2:]
+    if cmd == "refresh":
+        push(tab=True)
+        return
+    if cmd == "open":
+        while True:
+            time.sleep(3)
+            if not popup_open():
+                return
+            push()
+    if args and args[0] in MODES:
+        mode = args[0]
+        # one at a time, so quick clicks each count and the last one is what shows
+        directory = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        with open(os.path.join(directory, "modes-menu.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            conf = settings()["modes"][mode]
+            if cmd == "step" and len(args) == 3 and args[1] in (*TIMES, "brightness") and args[2] in ("up", "down"):
+                run(f"{BIN}/power-mode", "set", mode, args[1], str(step(args[1], conf[args[1]], args[2] == "up")))
+                push()
+                return
+            if cmd == "effects" and len(args) == 1:
+                run(f"{BIN}/power-mode", "set", mode, "effects", "off" if conf["effects"] else "on")
+                push()
+                return
+            if cmd == "reset" and len(args) == 1:
+                run(f"{BIN}/power-mode", "reset", mode)
+                push()
+        # outside the lock: these wait for a password
+        if cmd == "reset" and len(args) == 1:
+            if (profiles() or PROFILES)[mode] != PROFILES[mode]:
+                set_profile(mode, PROFILES[mode])
+            return
+        if cmd == "profile" and len(args) == 2 and args[1] in PROFILES.values():
+            set_profile(mode, args[1])
+            return
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

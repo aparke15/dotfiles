@@ -205,8 +205,10 @@ check. It also loads the Hyprspace plugin.
 | 60 min | – | – | screen off |
 | 120 min | – | – | suspend |
 
-Locking always goes through `loginctl lock-session`, and the lock command is guarded, so you never
-get two lock screens. The session also locks before sleep.
+For 2 seconds after an idle lock, moving the mouse or pressing a key unlocks without the password
+(`hyprlock --grace 2`). Every other lock goes through `loginctl lock-session` and needs the password
+at once: `SUPER + Escape`, the power menu, and the lock before sleep. All the lock commands are
+guarded, so you never get two lock screens.
 
 **Power menu** (eww):
 

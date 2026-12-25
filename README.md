@@ -65,7 +65,8 @@ scripts, and parses the greetd, Starship, mise, and Podman TOML, Waybar and Sway
 Fontconfig XML. The `bar-menu`, `sys-update`, `boot-backup`, `session`, `scratch-term`, and
 `dev-session` tests use temporary state and mock desktop, LVM, and package commands, as do those for
 the bootstrap, theme, and system setup scripts. With `tmux`
-installed, `tmux.conf` and `dev-session` are also tested on a private tmux server.
+installed, `tmux.conf` and `dev-session` are also tested on a private tmux server. The tests run side
+by side (`scripts/run_tests.py`), so each one needs its own folder, socket or port.
 
 Install `shellcheck` for Bash and other supported shells, `ruff` for Python linting, `luac` for
 Hyprland Lua syntax, and `desktop-file-validate` for desktop entries. Zsh uses `zsh -n`. The XML

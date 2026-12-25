@@ -28,6 +28,15 @@ changing, and update it and [CHEATSHEET.md](CHEATSHEET.md) when the behaviour th
   (`sys-update verify` checks the live `~/.config/hypr`, not your worktree.)
 - Put tests in `tests/test_*.py`, with temporary folders and mocked desktop commands.
 
+## Don't sit and wait
+
+- **CI takes about a minute.** Wait for it in the background (`gh run watch <id> --exit-status`, or your
+  tool's own way of watching a PR) and carry on. Don't add it to the end of a command whose output you
+  need, or send it alongside other tool calls: they can all be held until it ends.
+- **No fixed `sleep`** after a push or merge. Check for what you need, and retry every second or two.
+- **One `gh` call for many items**: `gh issue list --state all --json number,title,body` (or `gh pr list`),
+  not a loop of `gh issue view`. Each call takes a second or two.
+
 ## Leave to the owner
 
 - Anything that needs sudo: `bootstrap.sh`, `system-setup.sh`, `dev-setup.sh`,

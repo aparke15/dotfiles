@@ -1039,6 +1039,31 @@ class MediaArtTest(IsolatedTest):
         self.assertEqual(set(self.cache.iterdir()), {used, recent, running})
 
 
+class MediaStateTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.media = self.load("media-menu")
+        self.calls = []
+
+        def pc(*args, player=None):
+            self.calls.append(args[0])
+            fields = ["mpv", "Playing", "Artist", "Title", "Album", "60000000", "1000000", ""]
+            out = {"-l": "mpv", "status": "Playing", "shuffle": "On", "loop": "Track",
+                   "metadata": self.media["SEP"].join(fields)}[args[0]]
+            return subprocess.CompletedProcess(args, 0, stdout=out + "\n")
+        self.enterContext(patch.dict(self.media, pc=pc, SELECTED=str(self.tmp / "selected")))
+
+    def test_popup_gets_shuffle_and_loop(self):
+        state = self.media["state"]()
+        self.assertEqual((state["shuffle"], state["loop"]), (True, "Track"))
+
+    def test_bar_asks_only_for_what_it_shows(self):
+        line = self.media["waybar_line"]()
+        self.assertIn("Title — Artist", line["text"])
+        self.assertEqual(line["class"], "playing")
+        self.assertEqual(self.calls, ["-l", "status", "metadata"])
+
+
 class SetupCase(IsolatedTest):
     """A copy of one setup script in its own repo. Commands that change the system are mocked."""
 

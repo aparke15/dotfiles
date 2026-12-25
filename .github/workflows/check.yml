@@ -19,12 +19,15 @@ jobs:
     container: archlinux:latest   # rolling on purpose: the laptop runs current Arch packages too
     steps:
       # git has to be there before checkout, or checkout downloads an archive without .git.
-      # diffutils, jq, fd, python-gobject and dbus are for the tests, swaync for its config schema.
+      # diffutils, jq, fd, python-gobject and dbus are for the tests.
+      # swaync is only here for its config schema, so it goes in without its dependencies (-dd):
+      # they include GTK, Mesa and LLVM, and nothing here runs it.
       - name: Install the checker's tools
-        run: >-
-          pacman -Syu --noconfirm --needed
-          git python zsh shellcheck ruff lua tmux libxml2 desktop-file-utils
-          python-jsonschema swaync diffutils jq fd actionlint python-gobject dbus
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git python zsh shellcheck ruff lua tmux libxml2 desktop-file-utils \
+            python-jsonschema diffutils jq fd actionlint python-gobject dbus
+          pacman -Sdd --noconfirm swaync
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:

@@ -30,28 +30,41 @@ def read(path, default=""):
         return default
 
 
+HWMON = {}                  # where each sensor was last found
+
+
 def hwmon(name):
+    # still there? a driver that reloads can come back under another number
+    if name in HWMON and read(f"{HWMON[name]}/name") == name:
+        return HWMON[name]
     for h in glob.glob("/sys/class/hwmon/hwmon*"):
         if read(f"{h}/name") == name:
+            HWMON[name] = h
             return h
     return None
 
 
-def temps():
+def temps(details=True):
+    """details=False: only the CPU package, for the bar. The cores and the SSD have to be asked for
+    their temperature, which is work for them that the bar has no use for."""
     out = {"cpu": None, "cores": [], "ssd": None}
     ct = hwmon("coretemp")
     if ct:
         for t in sorted(glob.glob(f"{ct}/temp*_input")):
-            label, v = read(t.replace("_input", "_label")), read(t)
+            label = read(t.replace("_input", "_label"))
+            if not details and not label.startswith("Package"):
+                continue
+            v = read(t)
             if not v.isdigit():
                 continue
             if label.startswith("Package"):
                 out["cpu"] = int(v) // 1000
             elif label.startswith("Core"):
                 out["cores"].append(int(v) // 1000)
-    nv = hwmon("nvme")
-    if nv and read(f"{nv}/temp1_input").isdigit():
-        out["ssd"] = int(read(f"{nv}/temp1_input")) // 1000
+    nv = hwmon("nvme") if details else None
+    ssd = read(f"{nv}/temp1_input") if nv else ""
+    if ssd.isdigit():
+        out["ssd"] = int(ssd) // 1000
     return out
 
 
@@ -139,8 +152,8 @@ def disks():
 
 
 def freq_ghz():
-    fs = [int(read(f)) for f in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")
-          if read(f).isdigit()]
+    values = [read(f) for f in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")]
+    fs = [int(v) for v in values if v.isdigit()]
     return round(sum(fs) / len(fs) / 1e6, 1) if fs else 0
 
 
@@ -153,9 +166,9 @@ def uptime():
 class Sampler:
     """keeps the previous /proc sample so CPU and per-process usage are real rates."""
 
-    def __init__(self):
+    def __init__(self, with_procs=True):
         self.cpu = cpu_times()
-        self.procs = proc_times()
+        self.procs = proc_times() if with_procs else {}
         self.t = time.monotonic()
 
     def sample(self, with_procs=True):
@@ -199,13 +212,13 @@ def popup_open():
 
 
 def waybar():
-    s = Sampler()
+    s = Sampler(with_procs=False)
     delay = 0.4                  # first sample promptly, then every 3 s
     while True:
         time.sleep(delay)
         delay = 3
         total, _, _ = s.sample(with_procs=False)
-        t, m, f = temps(), memory(), fan()
+        t, m, f = temps(details=False), memory(), fan()
         temp = t["cpu"] or 0
         cls = "hot" if temp >= HOT else "warm" if temp >= WARM or total >= BUSY else "normal"
         tip = (f"CPU {total}% · {freq_ghz()} GHz · {temp}°C\n"

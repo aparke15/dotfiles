@@ -1009,7 +1009,8 @@ class MediaArtTest(IsolatedTest):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # shutdown() waits for the server's next poll, half a second apart by default
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.url = f"http://127.0.0.1:{server.server_port}"
 
     def test_plain_http_artwork_is_downloaded_once(self):

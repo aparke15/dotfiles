@@ -64,6 +64,11 @@ class BluetoothMenuTests(unittest.TestCase):
         for real, fake in (("/sys/class/rfkill", "rfkill"), ("/sys/class/bluetooth", "controllers")):
             self.assertEqual(source.count(f'"{real}"'), 1)
             source = source.replace(f'"{real}"', json.dumps(str(self.tmp / fake)))
+        # and checking the popup, and grouping updates, ten times as often, so the tests wait less
+        for real, fake in (("timeout_add(1000, self.check_popup)", "timeout_add(100, self.check_popup)"),
+                           ("timeout_add(500, self.update)", "timeout_add(50, self.update)")):
+            self.assertEqual(source.count(real), 1)
+            source = source.replace(real, fake)
         self.script.write_text(source, encoding="utf-8")
         self.spawn("dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}")
         self.wait(lambda: self.gdbus("org.freedesktop.DBus", "/", "org.freedesktop.DBus.GetId").returncode == 0)

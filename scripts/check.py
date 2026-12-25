@@ -206,11 +206,7 @@ def main(scratch):
         print("SKIP desktop entries (desktop-file-validate is unavailable)")
 
     print("Isolated unit tests")
-    failures += run([sys.executable, "-IB", "-m", "unittest", "discover", "-s", "scripts",
-                     "-p", "test_dotfiles.py"], env)
-    if (ROOT / "tests").is_dir():
-        failures += run([sys.executable, "-IB", "-m", "unittest", "discover", "-s", "tests",
-                         "-p", "test_*.py"], env)
+    failures += run([sys.executable, "-IB", "scripts/run_tests.py"], env)
 
     print(f"\n{failures} check(s) failed." if failures else "\nAll checks passed.")
     return int(failures != 0)

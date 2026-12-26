@@ -35,7 +35,7 @@ The README is long: find the section with `grep -n '^##' README.md` and read onl
 
 ## Don't sit and wait
 
-- **CI takes about a minute.** Wait for it in the background (`gh run watch <id> --exit-status`, or your
+- **CI takes up to a minute.** Wait for it in the background (`gh run watch <id> --exit-status`, or your
   tool's own way of watching a PR) and carry on. Don't add it to the end of a command whose output you
   need, or send it alongside other tool calls: they can all be held until it ends.
 - **No fixed `sleep`** after a push or merge. Check for what you need, and retry every second or two.

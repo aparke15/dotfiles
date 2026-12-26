@@ -23,7 +23,7 @@ The README is long: find the section with `grep -n '^##' README.md` and read onl
 
 - `./scripts/check.sh`: offline, needs no desktop, and runs in CI. It prints `SKIP` for tools that
   aren't installed, so report those as not checked.
-- That takes about half a minute, most of it tests. While you're still editing, run only the test file
+- That takes about ten seconds, most of it tests. While you're still editing, run only the test file
   that covers your change, then `check.sh` once before you commit:
   `python3 -IB -m unittest discover -s tests -p test_power_mode.py`, or for one class of the big file
   `python3 -IB -m unittest discover -s scripts -p test_dotfiles.py -k WifiMenuTest`.

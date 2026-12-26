@@ -3,6 +3,7 @@
 Arch + Hyprland dotfiles for one laptop, managed with GNU Stow. The repo is public.
 [README.md](README.md) explains how each piece works and why: read its section on whatever you're
 changing, and update it and [CHEATSHEET.md](CHEATSHEET.md) when the behaviour they describe changes.
+The README is long: find the section with `grep -n '^##' README.md` and read only those lines.
 
 ## Layout
 
@@ -22,6 +23,10 @@ changing, and update it and [CHEATSHEET.md](CHEATSHEET.md) when the behaviour th
 
 - `./scripts/check.sh`: offline, needs no desktop, and runs in CI. It prints `SKIP` for tools that
   aren't installed, so report those as not checked.
+- That takes about half a minute, most of it tests. While you're still editing, run only the test file
+  that covers your change, then `check.sh` once before you commit:
+  `python3 -IB -m unittest discover -s tests -p test_power_mode.py`, or for one class of the big file
+  `python3 -IB -m unittest discover -s scripts -p test_dotfiles.py -k WifiMenuTest`.
 - After editing `hyprland.lua`, where Hyprland is installed, also run
   `Hyprland --verify-config -c hypr/.config/hypr/hyprland.lua`. It exits 1 even on a good config:
   `plugin.overview.*` "unknown config key" lines are expected, anything else is a real error.

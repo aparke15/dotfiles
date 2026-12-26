@@ -133,15 +133,16 @@ def num(s):
     return v if v == v and abs(v) != float("inf") else 0.0
 
 
-def state():
+def state(controls=True):
+    """controls=False leaves out shuffle and loop, which cost a playerctl each and only the popup shows"""
     player, ps = current()
     if not player:
         return {"active": False, "players": []}
     m = meta(player)
     length = num(m["mpris:length"]) / 1e6
     pos = num(m["position"]) / 1e6
-    shuffle = pc("shuffle", player=player)
-    loop = pc("loop", player=player)
+    shuffle = pc("shuffle", player=player) if controls else None
+    loop = pc("loop", player=player) if controls else None
     return {
         "active": True, "player": player, "label": label(player),
         "players": [{"name": p, "label": label(p), "active": p == player} for p in ps],
@@ -149,8 +150,8 @@ def state():
         "title": m["title"] or "Unknown", "artist": m["artist"], "album": m["album"],
         "art": art(m["mpris:artUrl"]),
         "length": round(length), "pos": round(pos), "len_str": mmss(length), "pos_str": mmss(pos),
-        "shuffle": shuffle.stdout.strip() == "On" if shuffle.returncode == 0 else None,
-        "loop": loop.stdout.strip() if loop.returncode == 0 else None,  # None / Track / Playlist
+        "shuffle": shuffle.stdout.strip() == "On" if shuffle and shuffle.returncode == 0 else None,
+        "loop": loop.stdout.strip() if loop and loop.returncode == 0 else None,  # None / Track / Playlist
     }
 
 
@@ -189,7 +190,7 @@ def follow_position():
 
 
 def waybar_line():
-    s = state()
+    s = state(controls=False)
     if not s["active"]:
         return {"text": "", "class": "none"}
     icon = "󰐊" if s["playing"] else "󰏤"  # state, not action: ▶ while playing, ⏸ while paused

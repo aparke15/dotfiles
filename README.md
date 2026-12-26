@@ -77,7 +77,8 @@ The checker reports unavailable optional checks, continues after failures, and e
 any check fails. Fixtures and compilation output are cleaned up from the checkout on exit.
 
 GitHub Actions runs it on every pull request and on pushes to `main`, in an Arch container with all
-the optional tools (`.github/workflows/check.yml`).
+the optional tools (`.github/workflows/check.yml`). A merge that leaves `main` with exactly the files
+the pull request's own run passed on isn't checked again.
 
 `./scripts/install-hooks.sh` optionally installs git hooks. Name the ones you want, or none for all:
 

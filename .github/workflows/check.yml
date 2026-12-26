@@ -13,7 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # merging an up-to-date PR puts the very files its own run checked on main, so don't check them
+  # again. anything unexpected here (a direct push, an API error) leaves `same` unset: the checks run.
+  already-checked:
+    if: github.event_name == 'push'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
+    steps:
+      - name: Compare the merge with its PR
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          read -r tree base head extra < <(gh api "$api/commits/$GITHUB_SHA" \
+            --jq '[.commit.tree.sha, .parents[].sha] | join(" ")')
+          [ -n "$head" ] && [ -z "$extra" ] || { echo "not a merge of one branch"; exit 0; }
+          # the PR already contained all of main, and merging it changed nothing
+          behind=$(gh api "$api/compare/$base...$head" --jq .behind_by)
+          head_tree=$(gh api "$api/commits/$head" --jq .commit.tree.sha)
+          [ "$behind" = 0 ] && [ "$tree" = "$head_tree" ] || { echo "main has changes the PR's run didn't see"; exit 0; }
+          passed=$(gh api "$api/actions/workflows/check.yml/runs?head_sha=$head&event=pull_request&status=success" \
+            --jq .total_count)
+          [ "$passed" -gt 0 ] || { echo "no passing PR run for $head"; exit 0; }
+          echo "the PR's run passed on these files"
+          echo "same=true" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: already-checked
+    if: ${{ !cancelled() && needs.already-checked.outputs.same != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: archlinux:latest   # rolling on purpose: the laptop runs current Arch packages too

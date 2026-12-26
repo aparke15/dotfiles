@@ -1009,7 +1009,8 @@ class MediaArtTest(IsolatedTest):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # shutdown() waits for the server's next poll, half a second apart by default
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.url = f"http://127.0.0.1:{server.server_port}"
 
     def test_plain_http_artwork_is_downloaded_once(self):
@@ -1037,6 +1038,31 @@ class MediaArtTest(IsolatedTest):
         self.media["art"](f"{self.url}/used")
         self.media["prune_art"]()
         self.assertEqual(set(self.cache.iterdir()), {used, recent, running})
+
+
+class MediaStateTest(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.media = self.load("media-menu")
+        self.calls = []
+
+        def pc(*args, player=None):
+            self.calls.append(args[0])
+            fields = ["mpv", "Playing", "Artist", "Title", "Album", "60000000", "1000000", ""]
+            out = {"-l": "mpv", "status": "Playing", "shuffle": "On", "loop": "Track",
+                   "metadata": self.media["SEP"].join(fields)}[args[0]]
+            return subprocess.CompletedProcess(args, 0, stdout=out + "\n")
+        self.enterContext(patch.dict(self.media, pc=pc, SELECTED=str(self.tmp / "selected")))
+
+    def test_popup_gets_shuffle_and_loop(self):
+        state = self.media["state"]()
+        self.assertEqual((state["shuffle"], state["loop"]), (True, "Track"))
+
+    def test_bar_asks_only_for_what_it_shows(self):
+        line = self.media["waybar_line"]()
+        self.assertIn("Title — Artist", line["text"])
+        self.assertEqual(line["class"], "playing")
+        self.assertEqual(self.calls, ["-l", "status", "metadata"])
 
 
 class SetupCase(IsolatedTest):

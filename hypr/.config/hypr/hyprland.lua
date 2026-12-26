@@ -64,6 +64,7 @@ hl.config({
         sensitivity  = 0,     -- 0 means use libinput default
         repeat_delay = 300,   -- key repeat delay (ms)
         repeat_rate  = 40,    -- key repeat rate (hz)
+        numlock_by_default = true, -- start with numlock on
 
         touchpad = {
             natural_scroll          = false, -- traditional: scrollbar follows fingers

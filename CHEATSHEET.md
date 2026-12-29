@@ -200,6 +200,7 @@ The session name at the top left turns orange while tmux waits for that key.
 | check for firmware updates | `fwupdmgr refresh && fwupdmgr get-updates` |
 | reload the bar / notifications | `bar-menu apply` (or `pkill -SIGUSR2 waybar`) / `swaync-client -R && swaync-client -rs` |
 | hide, show or reorder bar items | `SUPER + A` → **Taskbar options**: tick or untick (separately for large screens, and for small screens with others or alone), drag rows to reorder. Click a row to use an item that's hidden from the bar |
+| update Zen Browser on Arch | run `sys-update`; its AUR package is included with the other system updates |
 | change Brave / VS Code launch flags | edit `~/.config/brave-flags.conf` / `code-flags.conf`, restart the app |
 | edit any config | edit it in `~/dotfiles` (everything in `~` links there), then commit |
 

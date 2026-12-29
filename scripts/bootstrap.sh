@@ -115,6 +115,7 @@ fi
 
 aur_pkgs=(
   brave-bin
+  zen-browser-bin
   visual-studio-code-bin
   eww               # widgets (power menu)
 )
